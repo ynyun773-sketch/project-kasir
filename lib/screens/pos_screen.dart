@@ -209,73 +209,105 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
+  // ============================================================
+  // BAGIAN YANG BERUBAH HANYA DI METHOD build() INI
+  // ============================================================
   @override
   Widget build(BuildContext context) {
-    if (_products.isEmpty) {
-      return const Center(child: Text('Belum ada produk. Tambahkan dulu di tab Produk.'));
-    }
-    return Column(
+    // Background yang dipakai bersama (gambar + lapisan putih transparan)
+    final background = Stack(
       children: [
-        Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.all(12),
-            itemCount: _products.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (_, i) {
-              final p = _products[i];
-              final qty = _cart[p['id']] ?? 0;
-              final outOfStock = p['type'] == 'barang' && (p['stock'] as int) <= 0;
-              
-              return Card(
-                child: ListTile(
-                  title: Text(p['name']),
-                  subtitle: Text('${_fmt.format(p['price'])} • ${p['type'] == 'barang' ? 'Stok: ${p['stock']}' : 'Jasa'}'),
-                  trailing: qty == 0
-                    ? FilledButton.tonal(
-                        onPressed: outOfStock ? null : () => _add(p),
-                        child: const Icon(Icons.add),
-                      )
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(icon: const Icon(Icons.remove_circle_outline),
-                            onPressed: () => _remove(p)),
-                          Text('$qty', style: const TextStyle(fontWeight: FontWeight.bold)),
-                          IconButton(icon: const Icon(Icons.add_circle_outline),
-                            onPressed: outOfStock ? null : () => _add(p)),
-                        ],
-                      ),
-                ),
-              );
-            },
+        Positioned.fill(
+          child: Image.asset(
+            'assets/bg_transaksi.png',
+            fit: BoxFit.cover,
           ),
         ),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('Total', style: TextStyle(fontSize: 12)),
-                    Text(_fmt.format(_total),
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                  ],
-                ),
+        // Lapisan putih semi transparan agar tulisan tetap terbaca.
+        // Angka 0.85 bisa Anda ubah: 0.0 = gambar terlihat penuh,
+        // 1.0 = gambar tertutup total. Semakin besar = semakin putih.
+        Positioned.fill(
+                              child: ColoredBox(color: Colors.white.withValues(alpha: 0.0)),
+        ),
+      ],
+    );
+
+    if (_products.isEmpty) {
+      return Stack(
+        children: [
+          Positioned.fill(child: background),
+          const Center(child: Text('Belum ada produk. Tambahkan dulu di tab Produk.')),
+        ],
+      );
+    }
+
+    return Stack(
+      children: [
+        Positioned.fill(child: background),
+        Column(
+          children: [
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.all(12),
+                itemCount: _products.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (_, i) {
+                  final p = _products[i];
+                  final qty = _cart[p['id']] ?? 0;
+                  final outOfStock = p['type'] == 'barang' && (p['stock'] as int) <= 0;
+                  
+                  return Card(
+                    child: ListTile(
+                      title: Text(p['name']),
+                      subtitle: Text('${_fmt.format(p['price'])} • ${p['type'] == 'barang' ? 'Stok: ${p['stock']}' : 'Jasa'}'),
+                      trailing: qty == 0
+                        ? FilledButton.tonal(
+                            onPressed: outOfStock ? null : () => _add(p),
+                            child: const Icon(Icons.add),
+                          )
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(icon: const Icon(Icons.remove_circle_outline),
+                                onPressed: () => _remove(p)),
+                              Text('$qty', style: const TextStyle(fontWeight: FontWeight.bold)),
+                              IconButton(icon: const Icon(Icons.add_circle_outline),
+                                onPressed: outOfStock ? null : () => _add(p)),
+                            ],
+                          ),
+                    ),
+                  );
+                },
               ),
-              FilledButton.icon(
-                onPressed: _cart.isEmpty ? null : _checkout,
-                icon: const Icon(Icons.point_of_sale),
-                label: Text('Bayar (${_cart.values.fold(0, (a, b) => a + b)})'),
+            ),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
               ),
-            ],
-          ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Total', style: TextStyle(fontSize: 12)),
+                        Text(_fmt.format(_total),
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _cart.isEmpty ? null : _checkout,
+                    icon: const Icon(Icons.point_of_sale),
+                    label: Text('Bayar (${_cart.values.fold(0, (a, b) => a + b)})'),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ],
     );
