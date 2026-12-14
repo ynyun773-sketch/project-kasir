@@ -1,9 +1,9 @@
-import 'dart:io'; // Tambahan untuk QRIS
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../db/database_helper.dart';
-import '../printer_helper.dart'; // Tambahan untuk Printer
+import '../printer_helper.dart';
 
 class PosScreen extends StatefulWidget {
   const PosScreen({super.key});
@@ -13,7 +13,8 @@ class PosScreen extends StatefulWidget {
 
 class _PosScreenState extends State<PosScreen> {
   List<Map<String, dynamic>> _products = [];
-  final Map<int, int> _cart = {}; // productId -> qty
+  final Map<int, int> _cart = {}; 
+  final List<Map<String, dynamic>> _manualItems = [];
   final _fmt = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 
   @override
@@ -37,7 +38,16 @@ class _PosScreenState extends State<PosScreen> {
       final p = _products.firstWhere((e) => e['id'] == id);
       t += (p['price'] as num).toDouble() * qty;
     });
+    for (final item in _manualItems) {
+      t += (item['price'] as num).toDouble();
+    }
     return t;
+  }
+
+  int get _itemCount {
+    int count = _cart.values.fold(0, (a, b) => a + b);
+    count += _manualItems.length;
+    return count;
   }
 
   void _add(Map<String, dynamic> p) {
@@ -59,10 +69,145 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
+  Future<void> _addManualItem() async {
+    String itemType = 'dompet'; 
+    String wallet = 'ShopeePay';
+    final walletCustomCtrl = TextEditingController();
+    final nominalCtrl = TextEditingController();
+    final adminCtrl = TextEditingController();
+    final tokenCtrl = TextEditingController();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: const Text('Tambah Jasa'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Jenis Jasa:', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Dompet Digital'),
+                        selected: itemType == 'dompet',
+                        onSelected: (_) => setDialogState(() => itemType = 'dompet'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Token Listrik'),
+                        selected: itemType == 'token',
+                        onSelected: (_) => setDialogState(() => itemType = 'token'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (itemType == 'dompet') ...[
+                    const Text('Pilih Dompet:', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      children: ['ShopeePay', 'DANA', 'Lainnya'].map((w) => ChoiceChip(
+                        label: Text(w),
+                        selected: wallet == w,
+                        onSelected: (_) => setDialogState(() => wallet = w),
+                      )).toList(),
+                    ),
+                    if (wallet == 'Lainnya')
+                      TextField(
+                        controller: walletCustomCtrl,
+                        decoration: const InputDecoration(labelText: 'Nama Dompet Digital'),
+                      ),
+                  ],
+                  if (itemType == 'token')
+                    TextField(
+                      controller: tokenCtrl,
+                      decoration: const InputDecoration(labelText: 'Nomor Token'),
+                    ),
+                  TextField(
+                    controller: nominalCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Nominal'),
+                  ),
+                  TextField(
+                    controller: adminCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Biaya Admin (opsional)'),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Tambah'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (ok != true) return;
+    if (!mounted) return;
+
+    final nominal = double.tryParse(nominalCtrl.text) ?? 0;
+    final admin = double.tryParse(adminCtrl.text) ?? 0;
+
+    if (nominal <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nominal harus diisi lebih dari 0')));
+      return;
+    }
+
+    String cleanName;
+    String tokenStr = '';
+    if (itemType == 'dompet') {
+      final walletName = wallet == 'Lainnya' ? walletCustomCtrl.text.trim() : wallet;
+      if (walletName.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nama dompet digital harus diisi')));
+        return;
+      }
+      cleanName = 'Top Up $walletName';
+    } else {
+      tokenStr = tokenCtrl.text.trim();
+      if (tokenStr.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nomor token harus diisi')));
+        return;
+      }
+      cleanName = 'Token Listrik';
+    }
+
+    setState(() {
+      _manualItems.add({
+        'name': cleanName,
+        'token': tokenStr, // Simpan nomor token secara terpisah
+        'price': nominal + admin,
+        'nominal': nominal,
+        'admin': admin,
+        'type': itemType,
+        'qty': 1,
+      });
+    });
+  }
+
+  void _removeManual(int index) {
+    setState(() => _manualItems.removeAt(index));
+  }
+
   Future<void> _checkout() async {
-    if (_cart.isEmpty) return;
-    
-    // 1. Pilih Metode Pembayaran
+    if (_cart.isEmpty && _manualItems.isEmpty) return;
+
     final method = await showDialog<String>(
       context: context,
       builder: (_) => SimpleDialog(
@@ -81,7 +226,6 @@ class _PosScreenState extends State<PosScreen> {
     );
     if (method == null) return;
 
-    // 2. Jika QRIS, tampilkan gambar QRIS
     if (method == 'qris') {
       final db = await DatabaseHelper.instance.database;
       final settings = await db.query('settings', where: 'id = 1');
@@ -110,12 +254,11 @@ class _PosScreenState extends State<PosScreen> {
     final cashier = prefs.getString('current_user') ?? 'admin';
     final now = DateTime.now();
     final code = 'TRX${now.millisecondsSinceEpoch}';
-    
-    // PENTING: Simpan data keranjang ke variabel sementara agar tidak hilang saat di-clear
+
     final Map<int, int> currentCart = Map.from(_cart);
+    final List<Map<String, dynamic>> currentManual = List<Map<String, dynamic>>.from(_manualItems);
     final double currentTotal = _total;
 
-    // 3. Simpan Transaksi ke Database
     final txId = await db.insert('transactions', {
       'code': code,
       'total': currentTotal,
@@ -134,20 +277,32 @@ class _PosScreenState extends State<PosScreen> {
         'qty': entry.value,
         'subtotal': (p['price'] as num) * entry.value,
       });
-      
-      // Kurangi stok HANYA jika tipenya 'barang'
       if (p['type'] == 'barang') {
         await db.rawUpdate('UPDATE products SET stock = stock - ? WHERE id = ?',
           [entry.value, p['id']]);
       }
     }
 
-    // Kosongkan keranjang dan refresh tampilan
-    setState(() => _cart.clear());
+    // PERBAIKAN: Gunakan product_id: 0 agar tidak error NOT NULL constraint
+    for (final item in currentManual) {
+      await db.insert('transaction_items', {
+        'transaction_id': txId,
+        'product_id': 0, 
+        'product_name': item['name'],
+        'price': item['price'],
+        'qty': 1,
+        'subtotal': item['price'],
+      });
+    }
+
+    setState(() {
+      _cart.clear();
+      _manualItems.clear();
+    });
     await _load();
     if (!mounted) return;
 
-    // 4. Dialog Cetak Struk
+    // Dialog Cetak Struk
     await showDialog(
       context: context,
       builder: (_) => AlertDialog(
@@ -160,12 +315,11 @@ class _PosScreenState extends State<PosScreen> {
           ),
           FilledButton(
             onPressed: () async {
-              Navigator.pop(context); // Tutup dialog
-              
-              // Cek apakah printer sudah diatur
+              Navigator.pop(context);
+
               final prefs = await SharedPreferences.getInstance();
               final printerAddress = prefs.getString('printer_address');
-              
+
               if (printerAddress == null) {
                 if (!mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -175,8 +329,7 @@ class _PosScreenState extends State<PosScreen> {
 
               final db = await DatabaseHelper.instance.database;
               final settings = await db.query('settings', where: 'id = 1');
-              
-              // Siapkan data item untuk dicetak
+
               List<Map<String, dynamic>> printItems = [];
               for (final entry in currentCart.entries) {
                 final p = _products.firstWhere((e) => e['id'] == entry.key);
@@ -188,7 +341,28 @@ class _PosScreenState extends State<PosScreen> {
                 });
               }
 
-              // Panggil fungsi cetak dari PrinterHelper
+              // PERBAIKAN: Format cetak struk untuk jasa (Token & Top Up)
+              for (final item in currentManual) {
+                String printName = item['name'];
+                
+                if (item['type'] == 'token') {
+                  printName += '\nNo: ${item['token']}';
+                }
+                
+                printName += '\nNom: ${_fmt.format(item['nominal'])}';
+                
+                if ((item['admin'] as double) > 0) {
+                  printName += '\nAdm: ${_fmt.format(item['admin'])}';
+                }
+
+                printItems.add({
+                  'name': printName,
+                  'price': item['price'],
+                  'qty': 1,
+                  'subtotal': item['price'],
+                });
+              }
+
               if (!mounted) return;
               await PrinterHelper().printReceipt(
                 storeName: settings.first['store_name']?.toString() ?? 'Toko',
@@ -209,36 +383,93 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
-  // ============================================================
-  // BAGIAN YANG BERUBAH HANYA DI METHOD build() INI
-  // ============================================================
   @override
   Widget build(BuildContext context) {
-    // Background yang dipakai bersama (gambar + lapisan putih transparan)
     final background = Stack(
       children: [
         Positioned.fill(
-          child: Image.asset(
-            'assets/bg_transaksi.png',
-            fit: BoxFit.cover,
-          ),
+          child: Image.asset('assets/bg_transaksi.png', fit: BoxFit.cover),
         ),
-        // Lapisan putih semi transparan agar tulisan tetap terbaca.
-        // Angka 0.85 bisa Anda ubah: 0.0 = gambar terlihat penuh,
-        // 1.0 = gambar tertutup total. Semakin besar = semakin putih.
         Positioned.fill(
-                              child: ColoredBox(color: Colors.white.withValues(alpha: 0.0)),
+          child: ColoredBox(color: Colors.white.withValues(alpha: 0.85)),
         ),
       ],
     );
 
-    if (_products.isEmpty) {
-      return Stack(
-        children: [
-          Positioned.fill(child: background),
-          const Center(child: Text('Belum ada produk. Tambahkan dulu di tab Produk.')),
-        ],
+    final listChildren = <Widget>[];
+
+    for (int i = 0; i < _manualItems.length; i++) {
+      final item = _manualItems[i];
+      
+      // PERBAIKAN: Tampilan UI di layar tetap rapi
+      String uiName = item['name'];
+      if (item['type'] == 'token') {
+        uiName = '${item['name']} [${item['token']}]';
+      }
+      if ((item['admin'] as double) > 0) {
+        uiName = '$uiName (+admin ${_fmt.format(item['admin'])})';
+      }
+
+      listChildren.add(
+        Card(
+          color: Colors.amber.shade50,
+          child: ListTile(
+            leading: Icon(
+              item['type'] == 'token' ? Icons.bolt : Icons.account_balance_wallet,
+              color: Colors.orange.shade700,
+            ),
+            title: Text(uiName),
+            subtitle: Text(_fmt.format(item['price'])),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => _removeManual(i),
+            ),
+          ),
+        ),
       );
+      listChildren.add(const SizedBox(height: 8));
+    }
+
+    if (_products.isEmpty) {
+      if (_manualItems.isEmpty) {
+        listChildren.add(const Padding(
+          padding: EdgeInsets.all(32),
+          child: Center(
+            child: Text('Belum ada produk. Tambahkan dulu di tab Produk, '
+                'atau gunakan tombol Jasa / Top Up di bawah.'),
+          ),
+        ));
+      }
+    } else {
+      for (final p in _products) {
+        final qty = _cart[p['id']] ?? 0;
+        final outOfStock = p['type'] == 'barang' && (p['stock'] as int) <= 0;
+        listChildren.add(
+          Card(
+            child: ListTile(
+              title: Text(p['name']),
+              subtitle: Text(
+                  '${_fmt.format(p['price'])} • ${p['type'] == 'barang' ? 'Stok: ${p['stock']}' : 'Jasa'}'),
+              trailing: qty == 0
+                ? FilledButton.tonal(
+                    onPressed: outOfStock ? null : () => _add(p),
+                    child: const Icon(Icons.add),
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(icon: const Icon(Icons.remove_circle_outline),
+                        onPressed: () => _remove(p)),
+                      Text('$qty', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      IconButton(icon: const Icon(Icons.add_circle_outline),
+                        onPressed: outOfStock ? null : () => _add(p)),
+                    ],
+                  ),
+            ),
+          ),
+        );
+        listChildren.add(const SizedBox(height: 8));
+      }
     }
 
     return Stack(
@@ -247,37 +478,9 @@ class _PosScreenState extends State<PosScreen> {
         Column(
           children: [
             Expanded(
-              child: ListView.separated(
+              child: ListView(
                 padding: const EdgeInsets.all(12),
-                itemCount: _products.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (_, i) {
-                  final p = _products[i];
-                  final qty = _cart[p['id']] ?? 0;
-                  final outOfStock = p['type'] == 'barang' && (p['stock'] as int) <= 0;
-                  
-                  return Card(
-                    child: ListTile(
-                      title: Text(p['name']),
-                      subtitle: Text('${_fmt.format(p['price'])} • ${p['type'] == 'barang' ? 'Stok: ${p['stock']}' : 'Jasa'}'),
-                      trailing: qty == 0
-                        ? FilledButton.tonal(
-                            onPressed: outOfStock ? null : () => _add(p),
-                            child: const Icon(Icons.add),
-                          )
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(icon: const Icon(Icons.remove_circle_outline),
-                                onPressed: () => _remove(p)),
-                              Text('$qty', style: const TextStyle(fontWeight: FontWeight.bold)),
-                              IconButton(icon: const Icon(Icons.add_circle_outline),
-                                onPressed: outOfStock ? null : () => _add(p)),
-                            ],
-                          ),
-                    ),
-                  );
-                },
+                children: listChildren,
               ),
             ),
             Container(
@@ -286,23 +489,37 @@ class _PosScreenState extends State<PosScreen> {
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
               ),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('Total', style: TextStyle(fontSize: 12)),
-                        Text(_fmt.format(_total),
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                      ],
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _addManualItem,
+                      icon: const Icon(Icons.add_card),
+                      label: const Text('Jasa / Top Up'),
                     ),
                   ),
-                  FilledButton.icon(
-                    onPressed: _cart.isEmpty ? null : _checkout,
-                    icon: const Icon(Icons.point_of_sale),
-                    label: Text('Bayar (${_cart.values.fold(0, (a, b) => a + b)})'),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('Total', style: TextStyle(fontSize: 12)),
+                            Text(_fmt.format(_total),
+                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: (_cart.isEmpty && _manualItems.isEmpty) ? null : _checkout,
+                        icon: const Icon(Icons.point_of_sale),
+                        label: Text('Bayar ($_itemCount)'),
+                      ),
+                    ],
                   ),
                 ],
               ),
