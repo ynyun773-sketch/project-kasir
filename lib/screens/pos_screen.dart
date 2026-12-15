@@ -13,7 +13,7 @@ class PosScreen extends StatefulWidget {
 
 class _PosScreenState extends State<PosScreen> {
   List<Map<String, dynamic>> _products = [];
-  final Map<int, int> _cart = {}; 
+  final Map<int, int> _cart = {};
   final List<Map<String, dynamic>> _manualItems = [];
   final _fmt = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 
@@ -70,7 +70,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Future<void> _addManualItem() async {
-    String itemType = 'dompet'; 
+    String itemType = 'dompet';
     String wallet = 'ShopeePay';
     final walletCustomCtrl = TextEditingController();
     final nominalCtrl = TextEditingController();
@@ -191,7 +191,7 @@ class _PosScreenState extends State<PosScreen> {
     setState(() {
       _manualItems.add({
         'name': cleanName,
-        'token': tokenStr, // Simpan nomor token secara terpisah
+        'token': tokenStr,
         'price': nominal + admin,
         'nominal': nominal,
         'admin': admin,
@@ -225,6 +225,61 @@ class _PosScreenState extends State<PosScreen> {
       ),
     );
     if (method == null) return;
+    if (!mounted) return;
+
+    // TAMBAHAN BARU: Dialog input uang tunai & hitung kembalian otomatis
+    double? cashPaid;
+    double? changeAmount;
+    if (method == 'tunai') {
+      final cashCtrl = TextEditingController();
+      final cashOk = await showDialog<bool>(
+        context: context,
+        builder: (_) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final cash = double.tryParse(cashCtrl.text.trim()) ?? 0;
+            final isValid = cashCtrl.text.trim().isNotEmpty && cash >= _total;
+            return AlertDialog(
+              title: const Text('Pembayaran Tunai'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Total: ${_fmt.format(_total)}'),
+                  TextField(
+                    controller: cashCtrl,
+                    keyboardType: TextInputType.number,
+                    autofocus: true,
+                    decoration: const InputDecoration(labelText: 'Uang Diterima'),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  if (cashCtrl.text.trim().isNotEmpty)
+                    if (cash < _total)
+                      Text('Uang kurang: ${_fmt.format(_total - cash)}',
+                        style: const TextStyle(color: Colors.red))
+                    else
+                      Text('Kembalian: ${_fmt.format(cash - _total)}',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  onPressed: isValid ? () => Navigator.pop(context, true) : null,
+                  child: const Text('Bayar'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (cashOk != true) return;
+      cashPaid = double.tryParse(cashCtrl.text.trim()) ?? 0;
+      changeAmount = cashPaid - _total;
+    }
 
     if (method == 'qris') {
       final db = await DatabaseHelper.instance.database;
@@ -283,11 +338,11 @@ class _PosScreenState extends State<PosScreen> {
       }
     }
 
-    // PERBAIKAN: Gunakan product_id: 0 agar tidak error NOT NULL constraint
+    // Gunakan product_id: 0 agar tidak error NOT NULL constraint
     for (final item in currentManual) {
       await db.insert('transaction_items', {
         'transaction_id': txId,
-        'product_id': 0, 
+        'product_id': 0,
         'product_name': item['name'],
         'price': item['price'],
         'qty': 1,
@@ -341,16 +396,16 @@ class _PosScreenState extends State<PosScreen> {
                 });
               }
 
-              // PERBAIKAN: Format cetak struk untuk jasa (Token & Top Up)
+              // Format cetak struk untuk jasa (Token & Top Up)
               for (final item in currentManual) {
                 String printName = item['name'];
-                
+
                 if (item['type'] == 'token') {
                   printName += '\nNo: ${item['token']}';
                 }
-                
+
                 printName += '\nNom: ${_fmt.format(item['nominal'])}';
-                
+
                 if ((item['admin'] as double) > 0) {
                   printName += '\nAdm: ${_fmt.format(item['admin'])}';
                 }
@@ -374,6 +429,8 @@ class _PosScreenState extends State<PosScreen> {
                 total: currentTotal,
                 paymentMethod: method,
                 deviceAddress: printerAddress,
+                cashPaid: cashPaid,
+                change: changeAmount,
               );
             },
             child: const Text('Cetak Struk'),
@@ -391,7 +448,7 @@ class _PosScreenState extends State<PosScreen> {
           child: Image.asset('assets/bg_transaksi.png', fit: BoxFit.cover),
         ),
         Positioned.fill(
-          child: ColoredBox(color: Colors.white.withValues(alpha: 0.85)),
+          child: ColoredBox(color: Colors.white.withValues(alpha: 0)),
         ),
       ],
     );
@@ -400,8 +457,7 @@ class _PosScreenState extends State<PosScreen> {
 
     for (int i = 0; i < _manualItems.length; i++) {
       final item = _manualItems[i];
-      
-      // PERBAIKAN: Tampilan UI di layar tetap rapi
+
       String uiName = item['name'];
       if (item['type'] == 'token') {
         uiName = '${item['name']} [${item['token']}]';
