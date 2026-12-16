@@ -13,6 +13,7 @@ class DebtsScreen extends StatefulWidget {
 
 class _DebtsScreenState extends State<DebtsScreen> {
   List<Map<String, dynamic>> _debts = [];
+  double? _debtLimit; // TAMBAHAN: limit hutang per orang (null = tanpa batas)
   final _fmt = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
   final _dateFmt = DateFormat('dd/MM/yyyy HH:mm');
 
@@ -28,13 +29,80 @@ class _DebtsScreenState extends State<DebtsScreen> {
       'debts',
       orderBy: 'status ASC, created_at DESC',
     );
-    setState(() => _debts = rows);
+    // TAMBAHAN: muat limit hutang dari SharedPreferences
+    final prefs = await SharedPreferences.getInstance();
+    final limit = prefs.getDouble('debt_limit');
+    setState(() {
+      _debts = rows;
+      _debtLimit = limit;
+    });
   }
 
-    Future<void> _payDebt(Map<String, dynamic> debt) async {
+  // TAMBAHAN: dialog untuk mengatur limit hutang
+  Future<void> _setDebtLimit() async {
+    final ctrl = TextEditingController(
+      text: _debtLimit != null ? _debtLimit!.toStringAsFixed(0) : '',
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Atur Limit Hutang'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Batas maksimal sisa hutang per orang.'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Limit Hutang (Rp)'),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Kosongkan atau isi 0 = tanpa batas.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (!mounted) return;
+
+    final val = double.tryParse(ctrl.text.trim()) ?? 0;
+    final prefs = await SharedPreferences.getInstance();
+    if (val <= 0) {
+      await prefs.remove('debt_limit');
+      if (!mounted) return;
+      setState(() => _debtLimit = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Limit hutang dihapus (tanpa batas)')),
+      );
+    } else {
+      await prefs.setDouble('debt_limit', val);
+      if (!mounted) return;
+      setState(() => _debtLimit = val);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Limit hutang disimpan: ${_fmt.format(val)}')),
+      );
+    }
+  }
+
+  Future<void> _payDebt(Map<String, dynamic> debt) async {
     final remaining = (debt['remaining'] as num).toDouble();
 
-    // 1. Jumlah yang akan dibayar (default = sisa hutang)
     final amountCtrl = TextEditingController(text: remaining.toStringAsFixed(0));
     final amountResult = await showDialog<double>(
       context: context,
@@ -85,7 +153,6 @@ class _DebtsScreenState extends State<DebtsScreen> {
     if (!mounted) return;
     final amount = amountResult;
 
-    // 2. Pilih metode pembayaran
     final method = await showDialog<String>(
       context: context,
       builder: (_) => SimpleDialog(
@@ -108,7 +175,6 @@ class _DebtsScreenState extends State<DebtsScreen> {
     if (method == null) return;
     if (!mounted) return;
 
-    // 3. Jika Tunai: input uang diterima + kembalian otomatis
     double? cashPaid;
     double? changeAmount;
     if (method == 'tunai') {
@@ -166,7 +232,6 @@ class _DebtsScreenState extends State<DebtsScreen> {
       changeAmount = cashPaid - amount;
     }
 
-    // 4. Jika QRIS: tampilkan gambar QR
     if (method == 'qris') {
       final db = await DatabaseHelper.instance.database;
       final settings = await db.query('settings', where: 'id = 1');
@@ -191,7 +256,6 @@ class _DebtsScreenState extends State<DebtsScreen> {
       );
     }
 
-    // 5. Simpan transaksi & update hutang
     final db = await DatabaseHelper.instance.database;
     final prefs = await SharedPreferences.getInstance();
     final cashier = prefs.getString('current_user') ?? 'admin';
@@ -230,7 +294,6 @@ class _DebtsScreenState extends State<DebtsScreen> {
     if (!mounted) return;
     _load();
 
-    // 6. Dialog Pembayaran Berhasil + Cetak Struk
     await showDialog(
       context: context,
       builder: (_) => AlertDialog(
@@ -320,90 +383,123 @@ class _DebtsScreenState extends State<DebtsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_debts.isEmpty) {
-      return const Center(child: Text('Belum ada data penghutang.'));
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(12),
-      itemCount: _debts.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (_, i) {
-        final d = _debts[i];
-        final isLunas = d['status'] == 'lunas';
-        final remaining = (d['remaining'] as num).toDouble();
-        final created = DateTime.tryParse(d['created_at']?.toString() ?? '');
-        return Card(
-          color: isLunas ? Colors.green.shade50 : Colors.red.shade50,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Column(
+        children: [
+          // TAMBAHAN: baris info limit hutang
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        d['customer_name']?.toString() ?? '-',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: isLunas ? Colors.green : Colors.red,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        isLunas ? 'LUNAS' : 'BELUM LUNAS',
-                        style: const TextStyle(
-                          color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                if ((d['customer_address']?.toString() ?? '').isNotEmpty)
-                  Text('Alamat: ${d['customer_address']}'),
-                if ((d['customer_phone']?.toString() ?? '').isNotEmpty)
-                  Text('Telepon: ${d['customer_phone']}'),
-                if (created != null)
-                  Text('Tanggal: ${_dateFmt.format(created)}',
-                    style: const TextStyle(fontSize: 12)),
-                const Divider(),
-                Text('Total Belanja: ${_fmt.format(d['total_bill'])}',
-                  style: const TextStyle(fontSize: 12)),
-                Text('Dibayar: ${_fmt.format(d['cash_paid'])}',
-                  style: const TextStyle(fontSize: 12)),
-                Text(
-                  'Sisa Hutang: ${_fmt.format(remaining)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: isLunas ? Colors.green.shade700 : Colors.red.shade700,
+                Icon(Icons.tune, size: 16, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _debtLimit != null
+                        ? 'Limit hutang per orang: ${_fmt.format(_debtLimit!)}'
+                        : 'Limit hutang: tanpa batas',
+                    style: const TextStyle(fontSize: 12),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (!isLunas)
-                      FilledButton.icon(
-                        onPressed: () => _payDebt(d),
-                        icon: const Icon(Icons.payments, size: 18),
-                        label: const Text('Bayar'),
-                      ),
-                    if (isLunas)
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline, color: Colors.red),
-                        onPressed: () => _deleteDebt(d),
-                        tooltip: 'Hapus',
-                      ),
-                  ],
                 ),
               ],
             ),
           ),
-        );
-      },
+          Expanded(
+            child: _debts.isEmpty
+              ? const Center(child: Text('Belum ada data penghutang.'))
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
+                  itemCount: _debts.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final d = _debts[i];
+                    final isLunas = d['status'] == 'lunas';
+                    final remaining = (d['remaining'] as num).toDouble();
+                    final created = DateTime.tryParse(d['created_at']?.toString() ?? '');
+                    return Card(
+                      color: isLunas ? Colors.green.shade50 : Colors.red.shade50,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    d['customer_name']?.toString() ?? '-',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: isLunas ? Colors.green : Colors.red,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    isLunas ? 'LUNAS' : 'BELUM LUNAS',
+                                    style: const TextStyle(
+                                      color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            if ((d['customer_address']?.toString() ?? '').isNotEmpty)
+                              Text('Alamat: ${d['customer_address']}'),
+                            if ((d['customer_phone']?.toString() ?? '').isNotEmpty)
+                              Text('Telepon: ${d['customer_phone']}'),
+                            if (created != null)
+                              Text('Tanggal: ${_dateFmt.format(created)}',
+                                style: const TextStyle(fontSize: 12)),
+                            const Divider(),
+                            Text('Total Belanja: ${_fmt.format(d['total_bill'])}',
+                              style: const TextStyle(fontSize: 12)),
+                            Text('Dibayar: ${_fmt.format(d['cash_paid'])}',
+                              style: const TextStyle(fontSize: 12)),
+                            Text(
+                              'Sisa Hutang: ${_fmt.format(remaining)}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: isLunas ? Colors.green.shade700 : Colors.red.shade700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                if (!isLunas)
+                                  FilledButton.icon(
+                                    onPressed: () => _payDebt(d),
+                                    icon: const Icon(Icons.payments, size: 18),
+                                    label: const Text('Bayar'),
+                                  ),
+                                if (isLunas)
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                    onPressed: () => _deleteDebt(d),
+                                    tooltip: 'Hapus',
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _setDebtLimit,
+        icon: const Icon(Icons.tune),
+        label: const Text('Atur Limit'),
+      ),
     );
   }
 }
