@@ -294,22 +294,62 @@ class _PosScreenState extends State<PosScreen> {
         cashPaid = double.tryParse(cashCtrl.text.trim()) ?? 0;
         changeAmount = 0;
 
-        final namaCtrl = TextEditingController();
+                final namaCtrl = TextEditingController();
         final alamatCtrl = TextEditingController();
         final phoneCtrl = TextEditingController();
+
+        // Ambil limit hutang & daftar hutang yang belum lunas
+        final debtPrefs = await SharedPreferences.getInstance();
+        final double? debtLimit = debtPrefs.getDouble('debt_limit');
+        final debtDb = await DatabaseHelper.instance.database;
+        final activeDebts = await debtDb.query(
+          'debts',
+          where: 'status = ?',
+          whereArgs: ['belum_lunas'],
+        );
+
+        if (!mounted) return;
         final debtOk = await showDialog<bool>(
           context: context,
           builder: (_) => StatefulBuilder(
             builder: (context, setDialogState) {
-              final validName = namaCtrl.text.trim().isNotEmpty;
+              final cleanName = namaCtrl.text.trim();
+              final cleanAddr = alamatCtrl.text.trim();
+              final cleanPhone = phoneCtrl.text.trim();
+              final validName = cleanName.isNotEmpty;
+
+              // Hitung total sisa hutang orang yang sama (Nama + Alamat + Telepon)
+              double existingDebt = 0;
+              for (final d in activeDebts) {
+                if ((d['customer_name']?.toString().trim() ?? '') == cleanName &&
+                    (d['customer_address']?.toString().trim() ?? '') == cleanAddr &&
+                    (d['customer_phone']?.toString().trim() ?? '') == cleanPhone) {
+                  existingDebt += (d['remaining'] as num).toDouble();
+                }
+              }
+
+              final double newDebt = _total - (cashPaid ?? 0);
+              final bool hasLimit = debtLimit != null && debtLimit > 0;
+              final double totalAfter = existingDebt + newDebt;
+              final bool isOverLimit = hasLimit && totalAfter > debtLimit;
+
               return AlertDialog(
                 title: const Text('Data Penghutang'),
                 content: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text('Sisa Hutang: ${_fmt.format(_total - (cashPaid ?? 0))}',
+                      Text('Sisa Hutang Baru: ${_fmt.format(newDebt)}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
+                      if (hasLimit && existingDebt > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Hutang berjalan: ${_fmt.format(existingDebt)}',
+                            style: const TextStyle(fontSize: 12, color: Colors.orange),
+                          ),
+                        ),
                       const SizedBox(height: 8),
                       TextField(
                         controller: namaCtrl,
@@ -319,12 +359,26 @@ class _PosScreenState extends State<PosScreen> {
                       TextField(
                         controller: alamatCtrl,
                         decoration: const InputDecoration(labelText: 'Alamat'),
+                        onChanged: (_) => setDialogState(() {}),
                       ),
                       TextField(
                         controller: phoneCtrl,
                         keyboardType: TextInputType.phone,
                         decoration: const InputDecoration(labelText: 'Nomor Telepon'),
+                        onChanged: (_) => setDialogState(() {}),
                       ),
+                      if (isOverLimit)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Text(
+                            'Melebihi limit hutang!\nTotal menjadi ${_fmt.format(totalAfter)} (Limit: ${_fmt.format(debtLimit)})',
+                            style: const TextStyle(
+                              color: Colors.red,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -334,7 +388,9 @@ class _PosScreenState extends State<PosScreen> {
                     child: const Text('Batal'),
                   ),
                   FilledButton(
-                    onPressed: validName ? () => Navigator.pop(context, true) : null,
+                    onPressed: (validName && !isOverLimit)
+                        ? () => Navigator.pop(context, true)
+                        : null,
                     child: const Text('Simpan'),
                   ),
                 ],
