@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../db/database_helper.dart';
+import '../printer_helper.dart';
 
 class DebtsScreen extends StatefulWidget {
   const DebtsScreen({super.key});
@@ -29,11 +31,12 @@ class _DebtsScreenState extends State<DebtsScreen> {
     setState(() => _debts = rows);
   }
 
-  Future<void> _payDebt(Map<String, dynamic> debt) async {
+    Future<void> _payDebt(Map<String, dynamic> debt) async {
     final remaining = (debt['remaining'] as num).toDouble();
-    final amountCtrl = TextEditingController(text: remaining.toStringAsFixed(0));
 
-    final ok = await showDialog<bool>(
+    // 1. Jumlah yang akan dibayar (default = sisa hutang)
+    final amountCtrl = TextEditingController(text: remaining.toStringAsFixed(0));
+    final amountResult = await showDialog<double>(
       context: context,
       builder: (_) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -57,40 +60,147 @@ class _DebtsScreenState extends State<DebtsScreen> {
                 const SizedBox(height: 8),
                 if (amountCtrl.text.trim().isNotEmpty && !valid)
                   Text(
-                    amount <= 0 ? 'Jumlah harus lebih dari 0' : 'Melebihi sisa hutang',
+                    amount <= 0
+                        ? 'Jumlah harus lebih dari 0'
+                        : 'Melebihi sisa hutang',
                     style: const TextStyle(color: Colors.red, fontSize: 12),
                   ),
               ],
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(context, false),
+                onPressed: () => Navigator.pop(context),
                 child: const Text('Batal'),
               ),
               FilledButton(
-                onPressed: valid ? () => Navigator.pop(context, true) : null,
-                child: const Text('Bayar'),
+                onPressed: valid ? () => Navigator.pop(context, amount) : null,
+                child: const Text('Lanjut'),
               ),
             ],
           );
         },
       ),
     );
-    if (ok != true) return;
+    if (amountResult == null) return;
+    if (!mounted) return;
+    final amount = amountResult;
+
+    // 2. Pilih metode pembayaran
+    final method = await showDialog<String>(
+      context: context,
+      builder: (_) => SimpleDialog(
+        title: const Text('Metode Pembayaran'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'tunai'),
+            child: const ListTile(
+                leading: Icon(Icons.payments), title: Text('Tunai')),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'qris'),
+            child: const ListTile(
+                leading: Icon(Icons.qr_code),
+                title: Text('QRIS / Non-Tunai')),
+          ),
+        ],
+      ),
+    );
+    if (method == null) return;
     if (!mounted) return;
 
-    final amount = double.tryParse(amountCtrl.text.trim()) ?? 0;
-    final newRemaining = remaining - amount;
-    final newStatus = newRemaining <= 0.001 ? 'lunas' : 'belum_lunas';
+    // 3. Jika Tunai: input uang diterima + kembalian otomatis
+    double? cashPaid;
+    double? changeAmount;
+    if (method == 'tunai') {
+      final cashCtrl = TextEditingController();
+      final cashOk = await showDialog<bool>(
+        context: context,
+        builder: (_) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final cash = double.tryParse(cashCtrl.text.trim()) ?? 0;
+            final valid =
+                cashCtrl.text.trim().isNotEmpty && cash >= amount;
+            return AlertDialog(
+              title: const Text('Pembayaran Tunai'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Jumlah Bayar: ${_fmt.format(amount)}'),
+                  TextField(
+                    controller: cashCtrl,
+                    keyboardType: TextInputType.number,
+                    autofocus: true,
+                    decoration:
+                        const InputDecoration(labelText: 'Uang Diterima'),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  if (cashCtrl.text.trim().isNotEmpty)
+                    if (cash < amount)
+                      Text('Uang kurang: ${_fmt.format(amount - cash)}',
+                          style: const TextStyle(color: Colors.red))
+                    else
+                      Text('Kembalian: ${_fmt.format(cash - amount)}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold)),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  onPressed: valid ? () => Navigator.pop(context, true) : null,
+                  child: const Text('Bayar'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (cashOk != true) return;
+      if (!mounted) return;
+      cashPaid = double.tryParse(cashCtrl.text.trim()) ?? 0;
+      changeAmount = cashPaid - amount;
+    }
 
+    // 4. Jika QRIS: tampilkan gambar QR
+    if (method == 'qris') {
+      final db = await DatabaseHelper.instance.database;
+      final settings = await db.query('settings', where: 'id = 1');
+      final qrisPath = settings.isNotEmpty
+          ? (settings.first['qris_path']?.toString() ?? '')
+          : '';
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('Scan QRIS'),
+          content: qrisPath.isNotEmpty
+              ? Image.file(File(qrisPath), height: 300, fit: BoxFit.contain)
+              : const Text('Gambar QRIS belum diatur di menu Advanced.'),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Selesai Bayar'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // 5. Simpan transaksi & update hutang
     final db = await DatabaseHelper.instance.database;
     final prefs = await SharedPreferences.getInstance();
     final cashier = prefs.getString('current_user') ?? 'admin';
     final now = DateTime.now();
     final code = 'HUTANG${now.millisecondsSinceEpoch}';
+    final newRemaining = remaining - amount;
+    final newStatus = newRemaining <= 0.001 ? 'lunas' : 'belum_lunas';
 
-    // Catat pembayaran hutang sebagai transaksi baru di laporan harian
-    await db.insert('transactions', {
+    final txId = await db.insert('transactions', {
       'code': code,
       'total': amount,
       'payment_method': 'bayar_hutang',
@@ -98,7 +208,15 @@ class _DebtsScreenState extends State<DebtsScreen> {
       'created_at': now.toIso8601String(),
     });
 
-    // Update sisa hutang & status
+    await db.insert('transaction_items', {
+      'transaction_id': txId,
+      'product_id': 0,
+      'product_name': 'Bayar Hutang - ${debt['customer_name']}',
+      'price': amount,
+      'qty': 1,
+      'subtotal': amount,
+    });
+
     await db.update(
       'debts',
       {
@@ -110,12 +228,68 @@ class _DebtsScreenState extends State<DebtsScreen> {
     );
 
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(newStatus == 'lunas'
-        ? 'Hutang ${debt['customer_name']} LUNAS'
-        : 'Pembayaran dicatat. Sisa: ${_fmt.format(newRemaining)}')),
-    );
     _load();
+
+    // 6. Dialog Pembayaran Berhasil + Cetak Struk
+    await showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Pembayaran Berhasil'),
+        content: Text(
+          'Jumlah: ${_fmt.format(amount)}\nKode: $code'
+          '${newStatus == 'lunas' ? '\nHutang LUNAS' : '\nSisa: ${_fmt.format(newRemaining)}'}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Tidak Cetak'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(context);
+
+              final prefs = await SharedPreferences.getInstance();
+              final printerAddress = prefs.getString('printer_address');
+
+              if (printerAddress == null) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Printer belum diatur di menu Advanced!')));
+                return;
+              }
+
+              final db = await DatabaseHelper.instance.database;
+              final settings = await db.query('settings', where: 'id = 1');
+
+              final printItems = [
+                {
+                  'name': 'Bayar Hutang - ${debt['customer_name']}',
+                  'price': amount,
+                  'qty': 1,
+                  'subtotal': amount,
+                }
+              ];
+
+              if (!mounted) return;
+              await PrinterHelper().printReceipt(
+                storeName: settings.first['store_name']?.toString() ?? 'Toko',
+                storeAddress: settings.first['store_address']?.toString() ?? '',
+                cashierName: cashier,
+                trxCode: code,
+                date: DateFormat('dd/MM/yyyy HH:mm').format(now),
+                items: printItems,
+                total: amount,
+                paymentMethod: method,
+                deviceAddress: printerAddress,
+                cashPaid: cashPaid,
+                change: changeAmount,
+              );
+            },
+            child: const Text('Cetak Struk'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _deleteDebt(Map<String, dynamic> debt) async {
