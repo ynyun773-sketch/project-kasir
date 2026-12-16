@@ -205,7 +205,7 @@ class _PosScreenState extends State<PosScreen> {
     setState(() => _manualItems.removeAt(index));
   }
 
-  Future<void> _checkout() async {
+    Future<void> _checkout() async {
     if (_cart.isEmpty && _manualItems.isEmpty) return;
 
     final method = await showDialog<String>(
@@ -227,17 +227,22 @@ class _PosScreenState extends State<PosScreen> {
     if (method == null) return;
     if (!mounted) return;
 
-    // TAMBAHAN BARU: Dialog input uang tunai & hitung kembalian otomatis
+    // Dialog input uang tunai & hitung kembalian otomatis
     double? cashPaid;
     double? changeAmount;
+    bool isDebt = false;
+    String debtCustomerName = '';
+    String debtCustomerAddress = '';
+    String debtCustomerPhone = '';
+
     if (method == 'tunai') {
       final cashCtrl = TextEditingController();
-      final cashOk = await showDialog<bool>(
+      final cashResult = await showDialog<String>(
         context: context,
         builder: (_) => StatefulBuilder(
           builder: (context, setDialogState) {
             final cash = double.tryParse(cashCtrl.text.trim()) ?? 0;
-            final isValid = cashCtrl.text.trim().isNotEmpty && cash >= _total;
+            final isEnough = cashCtrl.text.trim().isNotEmpty && cash >= _total;
             return AlertDialog(
               title: const Text('Pembayaran Tunai'),
               content: Column(
@@ -264,11 +269,16 @@ class _PosScreenState extends State<PosScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context, false),
+                  onPressed: () => Navigator.pop(context, null),
                   child: const Text('Batal'),
                 ),
+                if (!isEnough)
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context, 'hutang'),
+                    child: const Text('Bayar dengan Hutang'),
+                  ),
                 FilledButton(
-                  onPressed: isValid ? () => Navigator.pop(context, true) : null,
+                  onPressed: isEnough ? () => Navigator.pop(context, 'bayar') : null,
                   child: const Text('Bayar'),
                 ),
               ],
@@ -276,9 +286,71 @@ class _PosScreenState extends State<PosScreen> {
           },
         ),
       );
-      if (cashOk != true) return;
-      cashPaid = double.tryParse(cashCtrl.text.trim()) ?? 0;
-      changeAmount = cashPaid - _total;
+      if (cashResult == null) return;
+      if (!mounted) return;
+
+      if (cashResult == 'hutang') {
+        isDebt = true;
+        cashPaid = double.tryParse(cashCtrl.text.trim()) ?? 0;
+        changeAmount = 0;
+
+        final namaCtrl = TextEditingController();
+        final alamatCtrl = TextEditingController();
+        final phoneCtrl = TextEditingController();
+        final debtOk = await showDialog<bool>(
+          context: context,
+          builder: (_) => StatefulBuilder(
+            builder: (context, setDialogState) {
+              final validName = namaCtrl.text.trim().isNotEmpty;
+              return AlertDialog(
+                title: const Text('Data Penghutang'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Sisa Hutang: ${_fmt.format(_total - (cashPaid ?? 0))}',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: namaCtrl,
+                        decoration: const InputDecoration(labelText: 'Nama Penghutang'),
+                        onChanged: (_) => setDialogState(() {}),
+                      ),
+                      TextField(
+                        controller: alamatCtrl,
+                        decoration: const InputDecoration(labelText: 'Alamat'),
+                      ),
+                      TextField(
+                        controller: phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(labelText: 'Nomor Telepon'),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Batal'),
+                  ),
+                  FilledButton(
+                    onPressed: validName ? () => Navigator.pop(context, true) : null,
+                    child: const Text('Simpan'),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+        if (debtOk != true) return;
+        if (!mounted) return;
+        debtCustomerName = namaCtrl.text.trim();
+        debtCustomerAddress = alamatCtrl.text.trim();
+        debtCustomerPhone = phoneCtrl.text.trim();
+            } else {
+        cashPaid = double.tryParse(cashCtrl.text.trim()) ?? 0;
+        changeAmount = cashPaid - _total;
+      }
     }
 
     if (method == 'qris') {
@@ -314,10 +386,13 @@ class _PosScreenState extends State<PosScreen> {
     final List<Map<String, dynamic>> currentManual = List<Map<String, dynamic>>.from(_manualItems);
     final double currentTotal = _total;
 
+    // Jika hutang, metode transaksi dicatat sebagai 'hutang'
+    final String finalMethod = isDebt ? 'hutang' : method;
+
     final txId = await db.insert('transactions', {
       'code': code,
       'total': currentTotal,
-      'payment_method': method,
+      'payment_method': finalMethod,
       'cashier': cashier,
       'created_at': now.toIso8601String(),
     });
@@ -350,6 +425,24 @@ class _PosScreenState extends State<PosScreen> {
       });
     }
 
+    // Simpan data hutang ke tabel debts
+    if (isDebt) {
+      final double paid = cashPaid ?? 0;
+      final double debt = currentTotal - paid;
+      await db.insert('debts', {
+        'transaction_id': txId,
+        'customer_name': debtCustomerName,
+        'customer_address': debtCustomerAddress,
+        'customer_phone': debtCustomerPhone,
+        'total_bill': currentTotal,
+        'cash_paid': paid,
+        'debt_amount': debt,
+        'remaining': debt,
+        'status': 'belum_lunas',
+        'created_at': now.toIso8601String(),
+      });
+    }
+
     setState(() {
       _cart.clear();
       _manualItems.clear();
@@ -362,7 +455,10 @@ class _PosScreenState extends State<PosScreen> {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Transaksi Berhasil'),
-        content: Text('Total: ${_fmt.format(currentTotal)}\nKode: $code'),
+        content: Text(
+          'Total: ${_fmt.format(currentTotal)}\nKode: $code'
+          '${isDebt ? '\nHutang: ${_fmt.format(currentTotal - (cashPaid ?? 0))}\nNama: $debtCustomerName' : ''}',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -427,7 +523,7 @@ class _PosScreenState extends State<PosScreen> {
                 date: DateFormat('dd/MM/yyyy HH:mm').format(now),
                 items: printItems,
                 total: currentTotal,
-                paymentMethod: method,
+                paymentMethod: finalMethod,
                 deviceAddress: printerAddress,
                 cashPaid: cashPaid,
                 change: changeAmount,
