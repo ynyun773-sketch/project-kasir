@@ -16,7 +16,7 @@ class DatabaseHelper {
     final path = join(await getDatabasesPath(), 'kasir.db');
     return openDatabase(
       path,
-      version: 2, // Naikkan versi
+      version: 3, // Naikkan versi untuk tabel debts
       onCreate: _onCreate,
       onUpgrade: (db, oldV, newV) async {
         if (oldV < 2) {
@@ -36,6 +36,24 @@ class DatabaseHelper {
             'cashier_name': 'Admin',
             'qris_path': '',
           });
+        }
+        // TAMBAHAN: tabel debts untuk fitur hutang
+        if (oldV < 3) {
+          await db.execute('''
+            CREATE TABLE debts(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              transaction_id INTEGER,
+              customer_name TEXT NOT NULL,
+              customer_address TEXT,
+              customer_phone TEXT,
+              total_bill REAL NOT NULL,
+              cash_paid REAL NOT NULL,
+              debt_amount REAL NOT NULL,
+              remaining REAL NOT NULL,
+              status TEXT NOT NULL DEFAULT 'belum_lunas',
+              created_at TEXT NOT NULL
+            )
+          ''');
         }
       },
     );
@@ -80,7 +98,7 @@ class DatabaseHelper {
         subtotal REAL NOT NULL
       )
     ''');
-    // Tabel settings baru
+    // Tabel settings
     await db.execute('''
       CREATE TABLE settings(
         id INTEGER PRIMARY KEY,
@@ -88,6 +106,22 @@ class DatabaseHelper {
         store_address TEXT,
         cashier_name TEXT,
         qris_path TEXT
+      )
+    ''');
+    // TAMBAHAN: tabel debts untuk fitur hutang
+    await db.execute('''
+      CREATE TABLE debts(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        transaction_id INTEGER,
+        customer_name TEXT NOT NULL,
+        customer_address TEXT,
+        customer_phone TEXT,
+        total_bill REAL NOT NULL,
+        cash_paid REAL NOT NULL,
+        debt_amount REAL NOT NULL,
+        remaining REAL NOT NULL,
+        status TEXT NOT NULL DEFAULT 'belum_lunas',
+        created_at TEXT NOT NULL
       )
     ''');
     await db.insert('users', {'username': 'admin', 'password': 'admin', 'role': 'admin'});
