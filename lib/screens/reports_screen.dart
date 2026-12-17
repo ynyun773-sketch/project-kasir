@@ -39,7 +39,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     setState(() => _transactions = rows);
   }
 
-  Future<void> _sharePdf() async {
+      Future<void> _sharePdf() async {
     if (_transactions.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum ada transaksi hari ini.')));
       return;
@@ -47,15 +47,48 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     final db = await DatabaseHelper.instance.database;
     final settings = await db.query('settings', where: 'id = 1');
-    
-    // INI BAGIAN YANG MEMBUAT ERROR SEBELUMNYA. SEKARANG SUDAH DIPERBAIKI.
     final storeName = settings.first['store_name']?.toString() ?? 'Toko';
     final storeAddress = settings.first['store_address']?.toString() ?? '';
 
+    final now = DateTime.now();
+    final startOfDay = DateTime(now.year, now.month, now.day).toIso8601String();
+    final endOfDay = DateTime(now.year, now.month, now.day, 23, 59, 59).toIso8601String();
+
+    // Ambil data hutang yang dibuat hari ini
+    final debtRows = await db.query(
+      'debts',
+      where: 'created_at >= ? AND created_at <= ?',
+      whereArgs: [startOfDay, endOfDay],
+    );
+
+    final Map<Object?, double> cashPaidByTxId = {};
+    final Map<Object?, double> debtAmountByTxId = {};
+    double totalHutangHariIni = 0;
+
+    for (var d in debtRows) {
+      final txId = d['transaction_id'];
+            if (txId != null) {
+        cashPaidByTxId[txId] = (d['cash_paid'] as num).toDouble();
+        debtAmountByTxId[txId] = (d['debt_amount'] as num).toDouble();
+      }
+      // Sisa hutang yang belum lunas saja
+      totalHutangHariIni += (d['remaining'] as num).toDouble();
+    }
+
     final pdf = pw.Document();
     double totalPendapatan = 0;
+
     for (var tx in _transactions) {
-      totalPendapatan += (tx['total'] as num).toDouble();
+      final method = tx['payment_method'].toString().toLowerCase();
+      final total = (tx['total'] as num).toDouble();
+      if (method == 'hutang') {
+        final txId = tx['id'];
+        if (txId != null) {
+          totalPendapatan += cashPaidByTxId[txId] ?? 0;
+        }
+      } else {
+        totalPendapatan += total;
+      }
     }
 
     pdf.addPage(
@@ -72,7 +105,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   pw.Text(storeName, style: const pw.TextStyle(fontSize: 16)),
                   pw.Text(storeAddress, style: const pw.TextStyle(fontSize: 12)),
                   pw.SizedBox(height: 10),
-                  pw.Text('Tanggal: ${DateFormat('dd MMMM yyyy').format(DateTime.now())}'),
+                  pw.Text('Tanggal: ${DateFormat('dd MMMM yyyy').format(now)}'),
                   pw.Divider(),
                 ],
               ),
@@ -81,21 +114,41 @@ class _ReportsScreenState extends State<ReportsScreen> {
               headers: ['Waktu', 'Kode', 'Kasir', 'Metode', 'Total'],
               data: _transactions.map((tx) {
                 final date = DateTime.parse(tx['created_at'].toString());
+                final method = tx['payment_method'].toString().toLowerCase();
+                 final txId = tx['id'];
+
+                String totalText = _fmt.format(tx['total']);
+                if (method == 'hutang' && txId != null) {
+                  final paid = cashPaidByTxId[txId] ?? 0;
+                  final debt = debtAmountByTxId[txId] ?? 0;
+                  totalText = '${_fmt.format(paid)}\n(DP ${_fmt.format(paid)}, Hutang ${_fmt.format(debt)})';
+                }
+
                 return [
                   _dateFmt.format(date),
                   tx['code'].toString(),
                   tx['cashier'].toString(),
                   tx['payment_method'].toString().toUpperCase(),
-                  _fmt.format(tx['total']),
+                  totalText,
                 ];
               }).toList(),
             ),
             pw.SizedBox(height: 20),
             pw.Align(
               alignment: pw.Alignment.centerRight,
-              child: pw.Text(
-                'Total Pendapatan: ${_fmt.format(totalPendapatan)}',
-                style: const pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Text(
+                    'Total Pendapatan: ${_fmt.format(totalPendapatan)}',
+                    style: const pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+                  ),
+                  pw.SizedBox(height: 4),
+                  pw.Text(
+                    'Total Hutang Hari Ini: ${_fmt.format(totalHutangHariIni)}',
+                    style: const pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: PdfColors.red),
+                  ),
+                ],
               ),
             ),
           ];
@@ -111,7 +164,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     await Share.shareXFiles(
       [XFile(file.path)],
       subject: 'Laporan Harian $storeName',
-      text: 'Berikut adalah laporan transaksi tanggal ${DateFormat('dd/MM/yyyy').format(DateTime.now())}.',
+      text: 'Berikut adalah laporan transaksi tanggal ${DateFormat('dd/MM/yyyy').format(now)}.',
     );
   }
 
