@@ -39,7 +39,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     setState(() => _transactions = rows);
   }
 
-      Future<void> _sharePdf() async {
+        Future<void> _sharePdf() async {
     if (_transactions.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum ada transaksi hari ini.')));
       return;
@@ -61,13 +61,30 @@ class _ReportsScreenState extends State<ReportsScreen> {
       whereArgs: [startOfDay, endOfDay],
     );
 
+    // TAMBAHAN: ambil semua item transaksi hari ini (dikelompokkan per transaction_id)
+    final Map<Object?, List<Map<String, dynamic>>> itemsByTxId = {};
+    if (_transactions.isNotEmpty) {
+      final txIds = _transactions.map((t) => t['id']).toList();
+      final placeholders = List.filled(txIds.length, '?').join(',');
+      final itemRows = await db.query(
+        'transaction_items',
+        where: 'transaction_id IN ($placeholders)',
+        whereArgs: txIds,
+        orderBy: 'id ASC',
+      );
+      for (final item in itemRows) {
+        final tid = item['transaction_id'];
+        itemsByTxId.putIfAbsent(tid, () => []).add(item);
+      }
+    }
+
     final Map<Object?, double> cashPaidByTxId = {};
     final Map<Object?, double> debtAmountByTxId = {};
     double totalHutangHariIni = 0;
 
     for (var d in debtRows) {
       final txId = d['transaction_id'];
-            if (txId != null) {
+      if (txId != null) {
         cashPaidByTxId[txId] = (d['cash_paid'] as num).toDouble();
         debtAmountByTxId[txId] = (d['debt_amount'] as num).toDouble();
       }
@@ -111,11 +128,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
             ),
             pw.TableHelper.fromTextArray(
-              headers: ['Waktu', 'Kode', 'Kasir', 'Metode', 'Total'],
+              // TAMBAHAN: kolom 'Barang'
+              headers: ['Waktu', 'Kode', 'Kasir', 'Metode', 'Barang', 'Total'],
               data: _transactions.map((tx) {
                 final date = DateTime.parse(tx['created_at'].toString());
                 final method = tx['payment_method'].toString().toLowerCase();
-                 final txId = tx['id'];
+                final txId = tx['id'];
 
                 String totalText = _fmt.format(tx['total']);
                 if (method == 'hutang' && txId != null) {
@@ -124,11 +142,22 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   totalText = '${_fmt.format(paid)}\n(DP ${_fmt.format(paid)}, Hutang ${_fmt.format(debt)})';
                 }
 
+                // TAMBAHAN: susun daftar barang per transaksi
+                final txItems = itemsByTxId[txId] ?? [];
+                final itemText = txItems.isEmpty
+                    ? '-'
+                    : txItems.map((it) {
+                        final name = it['product_name'].toString();
+                        final qty = it['qty'];
+                        return '$name (${qty}x)';
+                      }).join('\n');
+
                 return [
                   _dateFmt.format(date),
                   tx['code'].toString(),
                   tx['cashier'].toString(),
                   tx['payment_method'].toString().toUpperCase(),
+                  itemText,
                   totalText,
                 ];
               }).toList(),
@@ -167,7 +196,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
       text: 'Berikut adalah laporan transaksi tanggal ${DateFormat('dd/MM/yyyy').format(now)}.',
     );
   }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
