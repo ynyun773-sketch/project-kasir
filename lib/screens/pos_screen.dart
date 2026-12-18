@@ -230,10 +230,14 @@ class _PosScreenState extends State<PosScreen> {
     // Dialog input uang tunai & hitung kembalian otomatis
     double? cashPaid;
     double? changeAmount;
-    bool isDebt = false;
+    // Penambahan baru di sini 
+     bool isDebt = false;  
     String debtCustomerName = '';
     String debtCustomerAddress = '';
     String debtCustomerPhone = '';
+    String debtCustomerNote = '';
+
+    // sampai sini 
 
     if (method == 'tunai') {
       final cashCtrl = TextEditingController();
@@ -294,9 +298,12 @@ class _PosScreenState extends State<PosScreen> {
         cashPaid = double.tryParse(cashCtrl.text.trim()) ?? 0;
         changeAmount = 0;
 
-                final namaCtrl = TextEditingController();
+        // penambahan ke 2 di sini 
+         final namaCtrl = TextEditingController();
         final alamatCtrl = TextEditingController();
         final phoneCtrl = TextEditingController();
+        final noteCtrl = TextEditingController();
+        // sampai di sini 
 
         // Ambil limit hutang & daftar hutang yang belum lunas
         final debtPrefs = await SharedPreferences.getInstance();
@@ -361,12 +368,19 @@ class _PosScreenState extends State<PosScreen> {
                         decoration: const InputDecoration(labelText: 'Alamat'),
                         onChanged: (_) => setDialogState(() {}),
                       ),
-                      TextField(
+
+                      // Penambahan baru ke 3 di sini 
+                       TextField(
                         controller: phoneCtrl,
                         keyboardType: TextInputType.phone,
                         decoration: const InputDecoration(labelText: 'Nomor Telepon'),
                         onChanged: (_) => setDialogState(() {}),
                       ),
+                      TextField(
+                        controller: noteCtrl,
+                        decoration: const InputDecoration(labelText: 'Catatan (opsional)'),
+                      ),
+                      // sampai di sini 
                       if (isOverLimit)
                         Padding(
                           padding: const EdgeInsets.only(top: 10),
@@ -398,11 +412,15 @@ class _PosScreenState extends State<PosScreen> {
             },
           ),
         );
+        // penambahan ke 4 di sini 
         if (debtOk != true) return;
         if (!mounted) return;
         debtCustomerName = namaCtrl.text.trim();
         debtCustomerAddress = alamatCtrl.text.trim();
         debtCustomerPhone = phoneCtrl.text.trim();
+        debtCustomerNote = noteCtrl.text.trim();
+
+        // sampai di sini 
             } else {
         cashPaid = double.tryParse(cashCtrl.text.trim()) ?? 0;
         changeAmount = cashPaid - _total;
@@ -485,11 +503,13 @@ class _PosScreenState extends State<PosScreen> {
     if (isDebt) {
       final double paid = cashPaid ?? 0;
       final double debt = currentTotal - paid;
-      await db.insert('debts', {
+      // penamhan baru di sini 
+        await db.insert('debts', {
         'transaction_id': txId,
         'customer_name': debtCustomerName,
         'customer_address': debtCustomerAddress,
         'customer_phone': debtCustomerPhone,
+        'customer_note': debtCustomerNote,
         'total_bill': currentTotal,
         'cash_paid': paid,
         'debt_amount': debt,
@@ -497,6 +517,7 @@ class _PosScreenState extends State<PosScreen> {
         'status': 'belum_lunas',
         'created_at': now.toIso8601String(),
       });
+      // sampai di sini 
     }
 
     setState(() {
