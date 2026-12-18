@@ -16,7 +16,7 @@ class DatabaseHelper {
     final path = join(await getDatabasesPath(), 'kasir.db');
     return openDatabase(
       path,
-      version: 3, // Naikkan versi untuk tabel debts
+      version: 4, // Naikkan versi untuk kolom catatan penghutang
       onCreate: _onCreate,
       onUpgrade: (db, oldV, newV) async {
         if (oldV < 2) {
@@ -37,7 +37,7 @@ class DatabaseHelper {
             'qris_path': '',
           });
         }
-        // TAMBAHAN: tabel debts untuk fitur hutang
+        // Tabel debts untuk fitur hutang
         if (oldV < 3) {
           await db.execute('''
             CREATE TABLE debts(
@@ -54,6 +54,10 @@ class DatabaseHelper {
               created_at TEXT NOT NULL
             )
           ''');
+        }
+        // TAMBAHAN: kolom catatan penghutang
+        if (oldV < 4) {
+          await db.execute('ALTER TABLE debts ADD COLUMN customer_note TEXT');
         }
       },
     );
@@ -98,7 +102,6 @@ class DatabaseHelper {
         subtotal REAL NOT NULL
       )
     ''');
-    // Tabel settings
     await db.execute('''
       CREATE TABLE settings(
         id INTEGER PRIMARY KEY,
@@ -108,7 +111,7 @@ class DatabaseHelper {
         qris_path TEXT
       )
     ''');
-    // TAMBAHAN: tabel debts untuk fitur hutang
+    // TAMBAHAN: kolom customer_note
     await db.execute('''
       CREATE TABLE debts(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -116,6 +119,7 @@ class DatabaseHelper {
         customer_name TEXT NOT NULL,
         customer_address TEXT,
         customer_phone TEXT,
+        customer_note TEXT,
         total_bill REAL NOT NULL,
         cash_paid REAL NOT NULL,
         debt_amount REAL NOT NULL,
