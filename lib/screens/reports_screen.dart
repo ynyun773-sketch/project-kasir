@@ -39,7 +39,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
     setState(() => _transactions = rows);
   }
 
-        Future<void> _sharePdf() async {
+    // penambahan baru ada di sini 
+    Future<void> _sharePdf() async {
     if (_transactions.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum ada transaksi hari ini.')));
       return;
@@ -61,7 +62,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       whereArgs: [startOfDay, endOfDay],
     );
 
-    // TAMBAHAN: ambil semua item transaksi hari ini (dikelompokkan per transaction_id)
+    // Ambil semua item transaksi hari ini (dikelompokkan per transaction_id)
     final Map<Object?, List<Map<String, dynamic>>> itemsByTxId = {};
     if (_transactions.isNotEmpty) {
       final txIds = _transactions.map((t) => t['id']).toList();
@@ -80,6 +81,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     final Map<Object?, double> cashPaidByTxId = {};
     final Map<Object?, double> debtAmountByTxId = {};
+    final Map<Object?, Map<String, dynamic>> debtByTxId = {};
     double totalHutangHariIni = 0;
 
     for (var d in debtRows) {
@@ -87,6 +89,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       if (txId != null) {
         cashPaidByTxId[txId] = (d['cash_paid'] as num).toDouble();
         debtAmountByTxId[txId] = (d['debt_amount'] as num).toDouble();
+        debtByTxId[txId] = d;
       }
       // Sisa hutang yang belum lunas saja
       totalHutangHariIni += (d['remaining'] as num).toDouble();
@@ -128,8 +131,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
             ),
             pw.TableHelper.fromTextArray(
-              // TAMBAHAN: kolom 'Barang'
-              headers: ['Waktu', 'Kode', 'Kasir', 'Metode', 'Barang', 'Total'],
+              // TAMBAHAN: kolom 'Penghutang'
+              headers: ['Waktu', 'Kode', 'Kasir', 'Metode', 'Barang', 'Penghutang', 'Total'],
+              cellStyle: const pw.TextStyle(fontSize: 9),
+              headerStyle: const pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
               data: _transactions.map((tx) {
                 final date = DateTime.parse(tx['created_at'].toString());
                 final method = tx['payment_method'].toString().toLowerCase();
@@ -142,7 +147,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   totalText = '${_fmt.format(paid)}\n(DP ${_fmt.format(paid)}, Hutang ${_fmt.format(debt)})';
                 }
 
-                // TAMBAHAN: susun daftar barang per transaksi
+                // Susun daftar barang per transaksi
                 final txItems = itemsByTxId[txId] ?? [];
                 final itemText = txItems.isEmpty
                     ? '-'
@@ -152,12 +157,29 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         return '$name (${qty}x)';
                       }).join('\n');
 
+                // TAMBAHAN: susun Nama, Alamat, Catatan penghutang
+                String debtorText = '-';
+                if (method == 'hutang' && txId != null) {
+                  final dInfo = debtByTxId[txId];
+                  if (dInfo != null) {
+                    final name = dInfo['customer_name']?.toString().trim() ?? '';
+                    final address = dInfo['customer_address']?.toString().trim() ?? '';
+                    final note = dInfo['customer_note']?.toString().trim() ?? '';
+                    final parts = <String>[];
+                    if (name.isNotEmpty) parts.add('Nama: $name');
+                    if (address.isNotEmpty) parts.add('Alamat: $address');
+                    if (note.isNotEmpty) parts.add('Catatan: $note');
+                    if (parts.isNotEmpty) debtorText = parts.join('\n');
+                  }
+                }
+
                 return [
                   _dateFmt.format(date),
                   tx['code'].toString(),
                   tx['cashier'].toString(),
                   tx['payment_method'].toString().toUpperCase(),
                   itemText,
+                  debtorText,
                   totalText,
                 ];
               }).toList(),
@@ -196,6 +218,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       text: 'Berikut adalah laporan transaksi tanggal ${DateFormat('dd/MM/yyyy').format(now)}.',
     );
   }
+  // samapai di sini 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
