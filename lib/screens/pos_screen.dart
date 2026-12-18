@@ -12,10 +12,13 @@ class PosScreen extends StatefulWidget {
 }
 
 class _PosScreenState extends State<PosScreen> {
-  List<Map<String, dynamic>> _products = [];
+  List<Map<String, dynamic>> _products = []; // penambahan kode 
   final Map<int, int> _cart = {};
   final List<Map<String, dynamic>> _manualItems = [];
   final _fmt = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+  // akhir penambahan kode
 
   @override
   void initState() {
@@ -627,6 +630,15 @@ class _PosScreenState extends State<PosScreen> {
     );
 
     final listChildren = <Widget>[];
+    // penambahan kode baru ke 2 
+        // Filter produk berdasarkan kata kunci pencarian
+    final filteredProducts = _searchQuery.trim().isEmpty
+        ? _products
+        : _products.where((p) {
+            final name = (p['name'] ?? '').toString().toLowerCase();
+            return name.contains(_searchQuery.trim().toLowerCase());
+          }).toList();
+          // akhir penambahan kode baru ke 2
 
     for (int i = 0; i < _manualItems.length; i++) {
       final item = _manualItems[i];
@@ -658,8 +670,8 @@ class _PosScreenState extends State<PosScreen> {
       );
       listChildren.add(const SizedBox(height: 8));
     }
-
-    if (_products.isEmpty) {
+    // penambahan kode ke 3
+        if (_products.isEmpty) {
       if (_manualItems.isEmpty) {
         listChildren.add(const Padding(
           padding: EdgeInsets.all(32),
@@ -669,8 +681,17 @@ class _PosScreenState extends State<PosScreen> {
           ),
         ));
       }
+    } else if (filteredProducts.isEmpty) {
+      listChildren.add(const Padding(
+        padding: EdgeInsets.all(32),
+        child: Center(
+          child: Text('Produk tidak ditemukan.'),
+        ),
+      ));
     } else {
-      for (final p in _products) {
+      for (final p in filteredProducts) {  
+        // akhir penambahan kode ke 3
+
         final qty = _cart[p['id']] ?? 0;
         final outOfStock = p['type'] == 'barang' && (p['stock'] as int) <= 0;
         listChildren.add(
@@ -704,14 +725,43 @@ class _PosScreenState extends State<PosScreen> {
     return Stack(
       children: [
         Positioned.fill(child: background),
+        // awal penambahan kode ke 4
         Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _searchQuery = v),
+                decoration: InputDecoration(
+                  hintText: 'Cari produk...',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: Colors.white.withValues(alpha: 0.85),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
+                ),
+              ),
+            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.all(12),
                 children: listChildren,
               ),
             ),
+            // akhir penambahan kode ke 4
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
