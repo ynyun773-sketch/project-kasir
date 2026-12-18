@@ -449,10 +449,13 @@ class _DebtsScreenState extends State<DebtsScreen> {
                               ],
                             ),
                             const SizedBox(height: 4),
-                            if ((d['customer_address']?.toString() ?? '').isNotEmpty)
+                             if ((d['customer_address']?.toString() ?? '').isNotEmpty)
                               Text('Alamat: ${d['customer_address']}'),
                             if ((d['customer_phone']?.toString() ?? '').isNotEmpty)
                               Text('Telepon: ${d['customer_phone']}'),
+                            if ((d['customer_note']?.toString() ?? '').isNotEmpty)
+                              Text('Catatan: ${d['customer_note']}'), // penambahan baru ada di sini 
+                              
                             if (created != null)
                               Text('Tanggal: ${_dateFmt.format(created)}',
                                 style: const TextStyle(fontSize: 12)),
