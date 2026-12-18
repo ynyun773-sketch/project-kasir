@@ -16,7 +16,7 @@ class DatabaseHelper {
     final path = join(await getDatabasesPath(), 'kasir.db');
     return openDatabase(
       path,
-      version: 4, // Naikkan versi untuk kolom catatan penghutang
+      version: 5, // Naikkan versi untuk kolom barcode produk
       onCreate: _onCreate,
       onUpgrade: (db, oldV, newV) async {
         if (oldV < 2) {
@@ -55,9 +55,13 @@ class DatabaseHelper {
             )
           ''');
         }
-        // TAMBAHAN: kolom catatan penghutang
+        // Kolom catatan penghutang
         if (oldV < 4) {
           await db.execute('ALTER TABLE debts ADD COLUMN customer_note TEXT');
+        }
+        // TAMBAHAN: kolom barcode untuk produk
+        if (oldV < 5) {
+          await db.execute('ALTER TABLE products ADD COLUMN barcode TEXT');
         }
       },
     );
@@ -78,7 +82,8 @@ class DatabaseHelper {
         name TEXT NOT NULL,
         price REAL NOT NULL,
         stock INTEGER NOT NULL,
-        type TEXT NOT NULL DEFAULT 'barang'
+        type TEXT NOT NULL DEFAULT 'barang',
+        barcode TEXT
       )
     ''');
     await db.execute('''
@@ -111,7 +116,6 @@ class DatabaseHelper {
         qris_path TEXT
       )
     ''');
-    // TAMBAHAN: kolom customer_note
     await db.execute('''
       CREATE TABLE debts(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
