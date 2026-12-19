@@ -33,6 +33,7 @@ flutter:
   assets:
     - assets/bg_login.png
     - assets/bg_transaksi.png
+    - assets/bg_produk.png
     - assets/icon.png
 
 flutter_launcher_icons:
