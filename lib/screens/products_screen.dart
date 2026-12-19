@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import '../db/database_helper.dart';
 
 class ProductsScreen extends StatefulWidget {
@@ -17,6 +18,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
     super.initState();
     _load();
   }
+    // penambahan method untuk scan barcode
+    Future<String?> _scanBarcode() async {
+    return Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const _BarcodeScannerPage()),
+    );
+  }
 
   Future<void> _load() async {
     final db = await DatabaseHelper.instance.database;
@@ -28,24 +36,58 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final nameCtrl = TextEditingController(text: item?['name'] ?? '');
     final priceCtrl = TextEditingController(text: (item?['price'] ?? '').toString());
     final stockCtrl = TextEditingController(text: (item?['stock'] ?? '').toString());
+    final barcodeCtrl = TextEditingController(text: item?['barcode']?.toString() ?? '');
+    
     final result = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: Text(item == null ? 'Tambah Produk' : 'Edit Produk'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nama')),
-            TextField(controller: priceCtrl, keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Harga')),
-            TextField(controller: stockCtrl, keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Stok')),
+      builder: (_) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(item == null ? 'Tambah Produk' : 'Edit Produk'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nama')),
+                TextField(controller: priceCtrl, keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Harga')),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: barcodeCtrl,
+                        readOnly: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Barcode / QR',
+                          hintText: 'Hasil scan muncul di sini',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        final result = await _scanBarcode();
+                        if (result != null && result.isNotEmpty) {
+                          barcodeCtrl.text = result;
+                          setDialogState(() {});
+                        }
+                      },
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: const Text('Scan'),
+                    ),
+                  ],
+                ), 
+               
+                 
+                  TextField(controller: stockCtrl, keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Stok')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Simpan')),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Simpan')),
-        ],
       ),
     );
     if (result != true) return;
@@ -55,6 +97,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       'price': double.tryParse(priceCtrl.text) ?? 0,
       'stock': int.tryParse(stockCtrl.text) ?? 0,
       'type': 'barang',
+      'barcode': barcodeCtrl.text.trim().isEmpty ? null : barcodeCtrl.text.trim(),
     };
     if (item == null) {
       await db.insert('products', data);
@@ -93,7 +136,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
               final p = _items[i];
               return ListTile(
                 title: Text(p['name']),
-                subtitle: Text('${_fmt.format(p['price'])} • Stok: ${p['stock']}'),
+                subtitle: Text(
+                  '${_fmt.format(p['price'])} • Stok: ${p['stock']}',
+                ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -107,6 +152,44 @@ class _ProductsScreenState extends State<ProductsScreen> {
       floatingActionButton: FloatingActionButton(
         onPressed: () => _edit(),
         child: const Icon(Icons.add),
+      ),
+    );
+  } 
+}
+// penambahan class untuk halaman scan barcode
+class _BarcodeScannerPage extends StatefulWidget {
+  const _BarcodeScannerPage();
+  @override
+  State<_BarcodeScannerPage> createState() => _BarcodeScannerPageState();
+}
+
+class _BarcodeScannerPageState extends State<_BarcodeScannerPage> {
+  final MobileScannerController _controller = MobileScannerController();
+  bool _handled = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Scan Barcode / QR')),
+      body: MobileScanner(
+        controller: _controller,
+        onDetect: (capture) {
+          if (_handled) return;
+          final barcodes = capture.barcodes;
+          if (barcodes.isNotEmpty) {
+            final value = barcodes.first.rawValue;
+            if (value != null && value.isNotEmpty) {
+              _handled = true;
+              Navigator.pop(context, value);
+            }
+          }
+        },
       ),
     );
   }
