@@ -124,31 +124,46 @@ class _ProductsScreenState extends State<ProductsScreen> {
     _load();
   }
 
-  @override
+    @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: _items.isEmpty
-        ? const Center(child: Text('Belum ada produk. Tambahkan dengan tombol +'))
-        : ListView.separated(
-            itemCount: _items.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
-            itemBuilder: (_, i) {
-              final p = _items[i];
-              return ListTile(
-                title: Text(p['name']),
-                subtitle: Text(
-                  '${_fmt.format(p['price'])} • Stok: ${p['stock']}',
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(p)),
-                    IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _delete(p['id'])),
-                  ],
-                ),
-              );
-            },
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: Image.asset(
+              'assets/bg_produk.png',
+              fit: BoxFit.cover,
+            ),
           ),
+                    if (_items.isEmpty)
+            const Center(child: Text('Belum ada produk. Tambahkan dengan tombol +'))
+          else
+            ListView.separated(
+              padding: const EdgeInsets.all(12),
+              itemCount: _items.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (_, i) {
+                final p = _items[i];
+                return Card(
+                  child: ListTile(
+                    title: Text(p['name']),
+                    subtitle: Text(
+                      '${_fmt.format(p['price'])} • Stok: ${p['stock']}',
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(p)),
+                        IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _delete(p['id'])),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _edit(),
         child: const Icon(Icons.add),
