@@ -31,8 +31,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
       MaterialPageRoute(builder: (_) => const _BarcodeScannerPage()),
     );
   }
-  // kode tambahan baru di bawah ini untuk menampilkan dialog preview barcode
-  Future<String?> _generateBarcode(Map<String, dynamic>? item, String currentName) async {
+  // kode tambahan baru di bawah ini untuk menampilkan dialog preview barcode perubahan terjadi di sini 
+  Future<String?> _generateBarcode(
+      Map<String, dynamic>? item, String currentName, String currentPriceText) async {
     final type = await showDialog<String>(
       context: context,
       builder: (_) => SimpleDialog(
@@ -65,11 +66,15 @@ class _ProductsScreenState extends State<ProductsScreen> {
       code = 'PRD${DateTime.now().millisecondsSinceEpoch}';
     }
 
+    final priceVal = double.tryParse(currentPriceText.trim()) ?? 0;
+    final priceFormatted = _fmt.format(priceVal);
+
     await showDialog(
       context: context,
       builder: (_) => _BarcodePreviewDialog(
         code: code,
         productName: currentName.trim().isEmpty ? 'Produk Baru' : currentName.trim(),
+        priceText: priceFormatted,
         isQR: type == 'qr',
       ),
     );
@@ -131,9 +136,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
-                  child: OutlinedButton.icon(
+
+                    child: OutlinedButton.icon( //tambahan sekaligus perbaikan di sini 
                     onPressed: () async {
-                      final generated = await _generateBarcode(item, nameCtrl.text);
+                      final generated = await _generateBarcode(item, nameCtrl.text, priceCtrl.text);
                       if (generated != null && generated.isNotEmpty) {
                         barcodeCtrl.text = generated;
                         setDialogState(() {});
@@ -280,11 +286,13 @@ class _BarcodeScannerPageState extends State<_BarcodeScannerPage> {
 class _BarcodePreviewDialog extends StatefulWidget {
   final String code;
   final String productName;
+  final String priceText; // sedikit tambahan 
   final bool isQR;
 
   const _BarcodePreviewDialog({
     required this.code,
     required this.productName,
+    required this.priceText, // sedikit tambahan
     required this.isQR,
   });
 
@@ -295,6 +303,32 @@ class _BarcodePreviewDialog extends StatefulWidget {
 class _BarcodePreviewDialogState extends State<_BarcodePreviewDialog> {
   final GlobalKey _boundaryKey = GlobalKey();
   bool _processing = false;
+  // tambahan method baru di bawah ini 
+  void _showPopupMessage(String title, String message, {bool isError = false}) {
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              isError ? Icons.error_outline : Icons.check_circle_outline,
+              color: isError ? Colors.red : Colors.green,
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(title)),
+          ],
+        ),
+        content: Text(message),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<Uint8List?> _captureImage() async {
     try {
@@ -308,7 +342,8 @@ class _BarcodePreviewDialogState extends State<_BarcodePreviewDialog> {
       return null;
     }
   }
-
+  
+  // mengganti  SnackBar di _saveToGallery()
   Future<void> _saveToGallery() async {
     setState(() => _processing = true);
     try {
@@ -320,29 +355,32 @@ class _BarcodePreviewDialogState extends State<_BarcodePreviewDialog> {
       }
       await Gal.putImageBytes(bytes, name: 'barcode_${widget.code}.png');
 
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gambar disimpan ke Galeri')),
+      _showPopupMessage(
+        'Berhasil Disimpan',
+        'Gambar barcode/QR berhasil disimpan ke Galeri.',
       );
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal simpan ke galeri: $e')),
+      _showPopupMessage(
+        'Gagal Menyimpan',
+        'Gagal simpan ke galeri: $e',
+        isError: true,
       );
     } finally {
       if (mounted) setState(() => _processing = false);
     }
   }
 
+    // mengganti SnackBar di _printToPrinter()
   Future<void> _printToPrinter() async {
     setState(() => _processing = true);
     try {
       final prefs = await SharedPreferences.getInstance();
       final printerAddress = prefs.getString('printer_address');
       if (printerAddress == null) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Printer belum diatur di menu Advanced!')),
+        _showPopupMessage(
+          'Printer Belum Diatur',
+          'Silakan atur printer Bluetooth terlebih dahulu di menu Advanced.',
+          isError: true,
         );
         return;
       }
@@ -355,14 +393,15 @@ class _BarcodePreviewDialogState extends State<_BarcodePreviewDialog> {
         deviceAddress: printerAddress,
       );
 
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Perintah cetak dikirim ke printer')),
+      _showPopupMessage(
+        'Perintah Cetak Dikirim',
+        'Gambar barcode/QR telah dikirim ke printer.',
       );
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal cetak: $e')),
+      _showPopupMessage(
+        'Gagal Mencetak',
+        'Gagal cetak: $e',
+        isError: true,
       );
     } finally {
       if (mounted) setState(() => _processing = false);
@@ -393,6 +432,17 @@ class _BarcodePreviewDialogState extends State<_BarcodePreviewDialog> {
                         color: Colors.black,
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
+                      ),
+                    ),
+                    
+                    const SizedBox(height: 2),//menambahkan Tampilkan harga di dalam kotak putih
+                    Text(
+                      widget.priceText,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.black,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
                       ),
                     ),
                     const SizedBox(height: 8),
