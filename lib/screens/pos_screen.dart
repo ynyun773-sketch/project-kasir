@@ -561,6 +561,8 @@ class _PosScreenState extends State<PosScreen> {
       'created_at': now.toIso8601String(),
     });
 
+        // Catat produk yang stoknya menjadi 0 setelah transaksi ini
+    final List<String> outOfStockNames = [];
     for (final entry in currentCart.entries) {
       final p = _products.firstWhere((e) => e['id'] == entry.key);
       await db.insert('transaction_items', {
@@ -574,6 +576,10 @@ class _PosScreenState extends State<PosScreen> {
       if (p['type'] == 'barang') {
         await db.rawUpdate('UPDATE products SET stock = stock - ? WHERE id = ?',
           [entry.value, p['id']]);
+        final int newStock = (p['stock'] as int) - entry.value;
+        if (newStock <= 0) {
+          outOfStockNames.add(p['name'].toString());
+        }
       }
     }
 
@@ -616,6 +622,33 @@ class _PosScreenState extends State<PosScreen> {
     });
     await _load();
     if (!mounted) return;
+        // TAMBAHAN: Pop-up otomatis jika ada produk yang stoknya habis setelah transaksi
+    if (outOfStockNames.isNotEmpty) {
+      await showDialog(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.red),
+              SizedBox(width: 8),
+              Expanded(child: Text('Stok Habis')),
+            ],
+          ),
+          content: Text(
+            'Produk berikut stoknya sekarang 0:\n\n'
+            '${outOfStockNames.map((e) => '• $e').join('\n')}\n\n'
+            'Silakan update stok atau hapus produk di tab Produk.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+    }
 
     // Dialog Cetak Struk
     await showDialog(
@@ -786,10 +819,10 @@ class _PosScreenState extends State<PosScreen> {
           child: Text('Produk tidak ditemukan.'),
         ),
       ));
-    } else {
-      for (final p in filteredProducts) {  
-        // akhir penambahan kode ke 3
+    } // akhir penambahan kode ke 3
 
+    else { 
+      for (final p in filteredProducts) { // menampilkan label "Stok Habis" di kartu produk pada build()
         final qty = _cart[p['id']] ?? 0;
         final outOfStock = p['type'] == 'barang' && (p['stock'] as int) <= 0;
         listChildren.add(
@@ -797,7 +830,12 @@ class _PosScreenState extends State<PosScreen> {
             child: ListTile(
               title: Text(p['name']),
               subtitle: Text(
-                  '${_fmt.format(p['price'])} • ${p['type'] == 'barang' ? 'Stok: ${p['stock']}' : 'Jasa'}'),
+                '${_fmt.format(p['price'])} • ${p['type'] == 'barang' ? (outOfStock ? 'Stok Habis' : 'Stok: ${p['stock']}') : 'Jasa'}',
+                style: outOfStock
+                    ? const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)
+                    : null,
+              ), // menampilkan label "Stok Habis" di kartu produk pada build()
+              
               trailing: qty == 0
                 ? FilledButton.tonal(
                     onPressed: outOfStock ? null : () => _add(p),
