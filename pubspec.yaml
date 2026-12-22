@@ -23,6 +23,7 @@ dependencies:
   mobile_scanner: ^6.0.2
   barcode_widget: ^2.0.4
   gal: ^2.3.0
+  fl_chart: ^0.68.0
 
 dev_dependencies:
   flutter_test:
