@@ -385,116 +385,125 @@ class _DebtsScreenState extends State<DebtsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: Column(
+      body: Stack(
         children: [
-          // TAMBAHAN: baris info limit hutang
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: Row(
-              children: [
-                Icon(Icons.tune, size: 16, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    _debtLimit != null
-                        ? 'Limit hutang per orang: ${_fmt.format(_debtLimit!)}'
-                        : 'Limit hutang: tanpa batas',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
+          Positioned.fill(
+            child: Image.asset(
+              'assets/bg_hutang.png', // Penambahan background 
+              fit: BoxFit.cover,
             ),
           ),
-          Expanded(
-            child: _debts.isEmpty
-              ? const Center(child: Text('Belum ada data penghutang.'))
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
-                  itemCount: _debts.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) {
-                    final d = _debts[i];
-                    final isLunas = d['status'] == 'lunas';
-                    final remaining = (d['remaining'] as num).toDouble();
-                    final created = DateTime.tryParse(d['created_at']?.toString() ?? '');
-                    return Card(
-                      color: isLunas ? Colors.green.shade50 : Colors.red.shade50,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    d['customer_name']?.toString() ?? '-',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          Column(
+            children: [
+              // Baris info limit hutang
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: Row(
+                  children: [
+                    Icon(Icons.tune, size: 16, color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _debtLimit != null
+                            ? 'Limit hutang per orang: ${_fmt.format(_debtLimit!)}'
+                            : 'Limit hutang: tanpa batas',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _debts.isEmpty
+                    ? const Center(child: Text('Belum ada data penghutang.'))
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
+                        itemCount: _debts.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, i) {
+                          final d = _debts[i];
+                          final isLunas = d['status'] == 'lunas';
+                          final remaining = (d['remaining'] as num).toDouble();
+                          final created = DateTime.tryParse(d['created_at']?.toString() ?? '');
+                          return Card(
+                            color: isLunas ? Colors.green.shade50 : Colors.red.shade50,
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          d['customer_name']?.toString() ?? '-',
+                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: isLunas ? Colors.green : Colors.red,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          isLunas ? 'LUNAS' : 'BELUM LUNAS',
+                                          style: const TextStyle(
+                                              color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: isLunas ? Colors.green : Colors.red,
-                                    borderRadius: BorderRadius.circular(8),
+                                  const SizedBox(height: 4),
+                                  if ((d['customer_address']?.toString() ?? '').isNotEmpty)
+                                    Text('Alamat: ${d['customer_address']}'),
+                                  if ((d['customer_phone']?.toString() ?? '').isNotEmpty)
+                                    Text('Telepon: ${d['customer_phone']}'),
+                                  if ((d['customer_note']?.toString() ?? '').isNotEmpty)
+                                    Text('Catatan: ${d['customer_note']}'),
+                                  if (created != null)
+                                    Text('Tanggal: ${_dateFmt.format(created)}',
+                                        style: const TextStyle(fontSize: 12)),
+                                  const Divider(),
+                                  Text('Total Belanja: ${_fmt.format(d['total_bill'])}',
+                                      style: const TextStyle(fontSize: 12)),
+                                  Text('Dibayar: ${_fmt.format(d['cash_paid'])}',
+                                      style: const TextStyle(fontSize: 12)),
+                                  Text(
+                                    'Sisa Hutang: ${_fmt.format(remaining)}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: isLunas ? Colors.green.shade700 : Colors.red.shade700,
+                                    ),
                                   ),
-                                  child: Text(
-                                    isLunas ? 'LUNAS' : 'BELUM LUNAS',
-                                    style: const TextStyle(
-                                      color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      if (!isLunas)
+                                        FilledButton.icon(
+                                          onPressed: () => _payDebt(d),
+                                          icon: const Icon(Icons.payments, size: 18),
+                                          label: const Text('Bayar'),
+                                        ),
+                                      if (isLunas)
+                                        IconButton(
+                                          icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                          onPressed: () => _deleteDebt(d),
+                                          tooltip: 'Hapus',
+                                        ),
+                                    ],
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                             if ((d['customer_address']?.toString() ?? '').isNotEmpty)
-                              Text('Alamat: ${d['customer_address']}'),
-                            if ((d['customer_phone']?.toString() ?? '').isNotEmpty)
-                              Text('Telepon: ${d['customer_phone']}'),
-                            if ((d['customer_note']?.toString() ?? '').isNotEmpty)
-                              Text('Catatan: ${d['customer_note']}'), // penambahan baru ada di sini 
-                              
-                            if (created != null)
-                              Text('Tanggal: ${_dateFmt.format(created)}',
-                                style: const TextStyle(fontSize: 12)),
-                            const Divider(),
-                            Text('Total Belanja: ${_fmt.format(d['total_bill'])}',
-                              style: const TextStyle(fontSize: 12)),
-                            Text('Dibayar: ${_fmt.format(d['cash_paid'])}',
-                              style: const TextStyle(fontSize: 12)),
-                            Text(
-                              'Sisa Hutang: ${_fmt.format(remaining)}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: isLunas ? Colors.green.shade700 : Colors.red.shade700,
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                if (!isLunas)
-                                  FilledButton.icon(
-                                    onPressed: () => _payDebt(d),
-                                    icon: const Icon(Icons.payments, size: 18),
-                                    label: const Text('Bayar'),
-                                  ),
-                                if (isLunas)
-                                  IconButton(
-                                    icon: const Icon(Icons.delete_outline, color: Colors.red),
-                                    onPressed: () => _deleteDebt(d),
-                                    tooltip: 'Hapus',
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
+              ),
+            ],
           ),
         ],
       ),
