@@ -34,6 +34,9 @@ flutter:
     - assets/bg_login.png
     - assets/bg_transaksi.png
     - assets/bg_produk.png
+    - assets/bg_laporan.png
+    - assets/bg_hutang.png
+    - assets/bg_advanced.png
     - assets/icon.png
 
 flutter_launcher_icons:
