@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:blue_thermal_printer/blue_thermal_printer.dart';
+import 'package:package_info_plus/package_info_plus.dart'; // Tambahan versi
+import 'user_management_screen.dart'; // Tambahan halaman user
 import '../db/database_helper.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -22,12 +24,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<BluetoothDevice> _devices = [];
   BluetoothDevice? _selectedDevice;
   bool _loadingDevices = false;
+  String _appVersion = 'Memuat versi...'; // Variabel versi aplikasi
 
   @override
   void initState() {
     super.initState();
     _loadSettings();
     _loadDevices();
+    _loadAppVersion(); // Panggil fungsi load versi
   }
 
   Future<void> _loadSettings() async {
@@ -40,6 +44,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _cashierCtrl.text = rows.first['cashier_name']?.toString() ?? '';
         _qrisPath = rows.first['qris_path']?.toString() ?? '';
       });
+    }
+  }
+
+  // Fungsi untuk membaca versi aplikasi
+  Future<void> _loadAppVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      setState(() => _appVersion = '${info.version}+${info.buildNumber}');
+    } catch (e) {
+      setState(() => _appVersion = 'Unknown');
     }
   }
 
@@ -60,7 +74,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }
       }
     } catch (e) {
-      debugPrint("Gagal memuat printer: $e"); // Menggunakan debugPrint, bukan print
+      debugPrint("Gagal memuat printer: $e");
     } finally {
       setState(() => _loadingDevices = false);
     }
@@ -98,62 +112,95 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pengaturan disimpan!')));
   }
 
-  @override
+    @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Advanced / Pengaturan'), 
+        title: const Text('Advanced / Pengaturan'),
         actions: [
           IconButton(icon: const Icon(Icons.save), onPressed: _saveSettings)
-        ]
+        ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: Stack(
         children: [
-          const Text('Kop Struk', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 12),
-          TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Nama Toko', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
-          TextField(controller: _addressCtrl, decoration: const InputDecoration(labelText: 'Alamat Toko', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
-          TextField(controller: _cashierCtrl, decoration: const InputDecoration(labelText: 'Nama Kasir', border: OutlineInputBorder())),
-          
-          const SizedBox(height: 24),
-          const Text('Pengaturan Printer Bluetooth', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 12),
-          if (_loadingDevices)
-            const Center(child: CircularProgressIndicator())
-          else if (_devices.isEmpty)
-            const Text('Tidak ada printer ditemukan. Pastikan Bluetooth menyala dan printer sudah di-pairing di pengaturan HP.')
-          else
-            DropdownButtonFormField<BluetoothDevice>(
-              initialValue: _selectedDevice,
-              decoration: const InputDecoration(labelText: 'Pilih Printer', border: OutlineInputBorder()),
-              items: _devices.map((dev) {
-                return DropdownMenuItem(
-                  value: dev,
-                  child: Text(dev.name ?? 'Unknown Device'),
-                );
-              }).toList(),
-              onChanged: (val) => setState(() => _selectedDevice = val),
+          Positioned.fill(
+            child: Image.asset(
+              'assets/bg_advanced.png', // Penambahan background di tab advanced
+              fit: BoxFit.cover,
             ),
-          
-          const SizedBox(height: 24),
-          const Text('QR Code Pembayaran (QRIS)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-          const SizedBox(height: 12),
-          if (_qrisPath.isNotEmpty)
-            Container(
-              height: 200,
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey),
-                image: DecorationImage(image: FileImage(File(_qrisPath)), fit: BoxFit.contain),
+          ),
+          ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text('Kop Struk', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 12),
+              TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Nama Toko', border: OutlineInputBorder())),
+              const SizedBox(height: 12),
+              TextField(controller: _addressCtrl, decoration: const InputDecoration(labelText: 'Alamat Toko', border: OutlineInputBorder())),
+              const SizedBox(height: 12),
+              TextField(controller: _cashierCtrl, decoration: const InputDecoration(labelText: 'Nama Kasir', border: OutlineInputBorder())),
+
+              const SizedBox(height: 24),
+              const Text('Pengaturan Printer Bluetooth', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 12),
+              if (_loadingDevices)
+                const Center(child: CircularProgressIndicator())
+              else if (_devices.isEmpty)
+                const Text('Tidak ada printer ditemukan. Pastikan Bluetooth menyala dan printer sudah di-pairing di pengaturan HP.')
+              else
+                DropdownButtonFormField<BluetoothDevice>(
+                  initialValue: _selectedDevice,
+                  decoration: const InputDecoration(labelText: 'Pilih Printer', border: OutlineInputBorder()),
+                  items: _devices.map((dev) {
+                    return DropdownMenuItem(
+                      value: dev,
+                      child: Text(dev.name ?? 'Unknown Device'),
+                    );
+                  }).toList(),
+                  onChanged: (val) => setState(() => _selectedDevice = val),
+                ),
+
+              const SizedBox(height: 24),
+              const Text('QR Code Pembayaran (QRIS)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 12),
+              if (_qrisPath.isNotEmpty)
+                Container(
+                  height: 200,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.grey),
+                    image: DecorationImage(image: FileImage(File(_qrisPath)), fit: BoxFit.contain),
+                  ),
+                ),
+              OutlinedButton.icon(
+                onPressed: _pickQris,
+                icon: const Icon(Icons.photo),
+                label: const Text('Pilih Foto QRIS dari Galeri'),
               ),
-            ),
-          OutlinedButton.icon(
-            onPressed: _pickQris,
-            icon: const Icon(Icons.photo),
-            label: const Text('Pilih Foto QRIS dari Galeri'),
+
+              const SizedBox(height: 24),
+              const Text('Manajemen Pengguna', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 12),
+              ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: const BorderSide(color: Colors.grey)),
+                leading: const Icon(Icons.people),
+                title: const Text('Kelola Akun Kasir & Admin'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const UserManagementScreen()));
+                },
+              ),
+
+              const SizedBox(height: 32),
+              Center(
+                child: Text(
+                  'Versi Aplikasi: $_appVersion',
+                  style: const TextStyle(color: Colors.grey, fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
           ),
         ],
       ),
