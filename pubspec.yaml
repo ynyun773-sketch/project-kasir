@@ -21,6 +21,8 @@ dependencies:
   blue_thermal_printer: ^1.2.3
   package_info_plus: ^8.0.0
   mobile_scanner: ^6.0.2
+  barcode_widget: ^2.0.4
+  gal: ^2.3.0
 
 dev_dependencies:
   flutter_test:
