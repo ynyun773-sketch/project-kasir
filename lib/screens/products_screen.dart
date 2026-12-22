@@ -217,19 +217,68 @@ class _ProductsScreenState extends State<ProductsScreen> {
               padding: const EdgeInsets.all(12),
               itemCount: _items.length,
               separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (_, i) {
-                final p = _items[i];
-                return Card(
-                  child: ListTile(
-                    title: Text(p['name']),
-                    subtitle: Text(
-                      '${_fmt.format(p['price'])} • Stok: ${p['stock']}',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(p)),
-                        IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _delete(p['id'])),
+              itemBuilder: (_, i) { // pergantian di sini untuk menambahkan indikator stok habis
+                    final p = _items[i];
+                    final isOutOfStock = (p['stock'] as int) <= 0;
+                    return Card(
+                      color: isOutOfStock ? Colors.red.shade50 : null,
+                      child: ListTile(
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                p['name'].toString(),
+                                style: TextStyle(
+                                  fontWeight: isOutOfStock ? FontWeight.bold : null,
+                                ),
+                              ),
+                            ),
+                            if (isOutOfStock)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.red,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  'STOK HABIS',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${_fmt.format(p['price'])} • Stok: ${p['stock']}',
+                              style: TextStyle(
+                                color: isOutOfStock ? Colors.red.shade700 : null,
+                              ),
+                            ),
+                            if (isOutOfStock)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 2),
+                                child: Text(
+                                  'Update stok atau hapus produk',
+                                  style: TextStyle(
+                                    color: Colors.red,
+                                    fontSize: 11,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(p)),
+                            IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _delete(p['id'])),
                       ],
                     ),
                   ),
