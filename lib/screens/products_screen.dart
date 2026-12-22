@@ -1,8 +1,14 @@
+import 'package:barcode_widget/barcode_widget.dart';// tambahan baru
+import 'package:gal/gal.dart';// tambahan baru
+import 'package:flutter/rendering.dart'; // tambahan baru
+import 'dart:typed_data'; // tambahan baru 
+import 'dart:ui' as ui; // tambahan baru  
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mobile_scanner/mobile_scanner.dart' hide Barcode; // tambahan baru
 import '../db/database_helper.dart';
-
+import '../printer_helper.dart'; // tambahan baru untuk cetak barcode
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
   @override
@@ -24,6 +30,51 @@ class _ProductsScreenState extends State<ProductsScreen> {
       context,
       MaterialPageRoute(builder: (_) => const _BarcodeScannerPage()),
     );
+  }
+  // kode tambahan baru di bawah ini untuk menampilkan dialog preview barcode
+  Future<String?> _generateBarcode(Map<String, dynamic>? item, String currentName) async {
+    final type = await showDialog<String>(
+      context: context,
+      builder: (_) => SimpleDialog(
+        title: const Text('Pilih Jenis Kode'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'code128'),
+            child: const ListTile(
+              leading: Icon(Icons.view_week),
+              title: Text('Barcode (Code 128)'),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'qr'),
+            child: const ListTile(
+              leading: Icon(Icons.qr_code_2),
+              title: Text('QR Code'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (type == null) return null;
+    if (!mounted) return null;
+
+    String code;
+    if (item != null && item['id'] != null) {
+      code = 'PRD${(item['id'] as int).toString().padLeft(5, '0')}';
+    } else {
+      code = 'PRD${DateTime.now().millisecondsSinceEpoch}';
+    }
+
+    await showDialog(
+      context: context,
+      builder: (_) => _BarcodePreviewDialog(
+        code: code,
+        productName: currentName.trim().isEmpty ? 'Produk Baru' : currentName.trim(),
+        isQR: type == 'qr',
+      ),
+    );
+
+    return code;
   }
 
   Future<void> _load() async {
@@ -76,6 +127,23 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     ),
                   ],
                 ), 
+                // tambahan baru di bawah ini 
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final generated = await _generateBarcode(item, nameCtrl.text);
+                      if (generated != null && generated.isNotEmpty) {
+                        barcodeCtrl.text = generated;
+                        setDialogState(() {});
+                      }
+                    },
+                    icon: const Icon(Icons.qr_code),
+                    label: const Text('Generate Barcode / QR'),
+                  ),
+                ),
+              
                
                  
                   TextField(controller: stockCtrl, keyboardType: TextInputType.number,
@@ -206,6 +274,188 @@ class _BarcodeScannerPageState extends State<_BarcodeScannerPage> {
           }
         },
       ),
+    );
+  }
+}
+class _BarcodePreviewDialog extends StatefulWidget {
+  final String code;
+  final String productName;
+  final bool isQR;
+
+  const _BarcodePreviewDialog({
+    required this.code,
+    required this.productName,
+    required this.isQR,
+  });
+
+  @override
+  State<_BarcodePreviewDialog> createState() => _BarcodePreviewDialogState();
+}
+
+class _BarcodePreviewDialogState extends State<_BarcodePreviewDialog> {
+  final GlobalKey _boundaryKey = GlobalKey();
+  bool _processing = false;
+
+  Future<Uint8List?> _captureImage() async {
+    try {
+      final boundary = _boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null) return null;
+      final image = await boundary.toImage(pixelRatio: 2.0);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      return byteData?.buffer.asUint8List();
+    } catch (e) {
+      debugPrint('Capture error: $e');
+      return null;
+    }
+  }
+
+  Future<void> _saveToGallery() async {
+    setState(() => _processing = true);
+    try {
+      final bytes = await _captureImage();
+      if (bytes == null) throw Exception('Gagal membuat gambar');
+
+      if (!await Gal.hasAccess()) {
+        await Gal.requestAccess();
+      }
+      await Gal.putImageBytes(bytes, name: 'barcode_${widget.code}.png');
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Gambar disimpan ke Galeri')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal simpan ke galeri: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _processing = false);
+    }
+  }
+
+  Future<void> _printToPrinter() async {
+    setState(() => _processing = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final printerAddress = prefs.getString('printer_address');
+      if (printerAddress == null) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Printer belum diatur di menu Advanced!')),
+        );
+        return;
+      }
+
+      final bytes = await _captureImage();
+      if (bytes == null) throw Exception('Gagal membuat gambar');
+
+      await PrinterHelper().printImage(
+        imageBytes: bytes,
+        deviceAddress: printerAddress,
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Perintah cetak dikirim ke printer')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal cetak: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _processing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.isQR ? 'Preview QR Code' : 'Preview Barcode'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RepaintBoundary(
+              key: _boundaryKey,
+              child: Container(
+                width: 384,
+                color: Colors.white,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.productName,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.black,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (widget.isQR)
+                      BarcodeWidget(
+                        barcode: Barcode.qrCode(),
+                        data: widget.code,
+                        width: 180,
+                        height: 180,
+                        drawText: false,
+                        color: Colors.black,
+                        backgroundColor: Colors.white,
+                      )
+                    else
+                      BarcodeWidget(
+                        barcode: Barcode.code128(),
+                        data: widget.code,
+                        width: 280,
+                        height: 80,
+                        drawText: true,
+                        style: const TextStyle(color: Colors.black, fontSize: 12),
+                        color: Colors.black,
+                        backgroundColor: Colors.white,
+                      ),
+                    if (widget.isQR) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        widget.code,
+                        style: const TextStyle(
+                          color: Colors.black,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Kode: ${widget.code}',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _processing ? null : () => Navigator.pop(context),
+          child: const Text('Tutup'),
+        ),
+        OutlinedButton.icon(
+          onPressed: _processing ? null : _saveToGallery,
+          icon: const Icon(Icons.save_alt, size: 18),
+          label: const Text('Simpan Galeri'),
+        ),
+        FilledButton.icon(
+          onPressed: _processing ? null : _printToPrinter,
+          icon: const Icon(Icons.print, size: 18),
+          label: const Text('Cetak'),
+        ),
+      ],
     );
   }
 }
