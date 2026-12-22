@@ -18,6 +18,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
   final _fmt = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
   final _dateFmt = DateFormat('dd/MM/yyyy HH:mm');
 
+  // Data tambahan untuk tampilan layar (sama seperti PDF)
+  Map<Object?, List<Map<String, dynamic>>> _itemsByTxId = {};
+  Map<Object?, double> _cashPaidByTxId = {};
+  Map<Object?, double> _debtAmountByTxId = {};
+  Map<Object?, Map<String, dynamic>> _debtByTxId = {};
+  double _totalPendapatan = 0;
+  double _totalHutangHariIni = 0;
+
   @override
   void initState() {
     super.initState();
@@ -36,11 +44,72 @@ class _ReportsScreenState extends State<ReportsScreen> {
       whereArgs: [startOfDay, endOfDay],
       orderBy: 'created_at DESC',
     );
-    setState(() => _transactions = rows);
+
+    // Ambil data hutang hari ini
+    final debtRows = await db.query(
+      'debts',
+      where: 'created_at >= ? AND created_at <= ?',
+      whereArgs: [startOfDay, endOfDay],
+    );
+
+    // Ambil item transaksi hari ini
+    final Map<Object?, List<Map<String, dynamic>>> itemsMap = {};
+    if (rows.isNotEmpty) {
+      final txIds = rows.map((t) => t['id']).toList();
+      final placeholders = List.filled(txIds.length, '?').join(',');
+      final itemRows = await db.query(
+        'transaction_items',
+        where: 'transaction_id IN ($placeholders)',
+        whereArgs: txIds,
+        orderBy: 'id ASC',
+      );
+      for (final item in itemRows) {
+        final tid = item['transaction_id'];
+        itemsMap.putIfAbsent(tid, () => []).add(item);
+      }
+    }
+
+    final Map<Object?, double> cashMap = {};
+    final Map<Object?, double> debtMap = {};
+    final Map<Object?, Map<String, dynamic>> debtInfoMap = {};
+    double totalHutang = 0;
+
+    for (var d in debtRows) {
+      final txId = d['transaction_id'];
+      if (txId != null) {
+        cashMap[txId] = (d['cash_paid'] as num).toDouble();
+        debtMap[txId] = (d['debt_amount'] as num).toDouble();
+        debtInfoMap[txId] = d;
+      }
+      totalHutang += (d['remaining'] as num).toDouble();
+    }
+
+    double totalPendapatan = 0;
+    for (var tx in rows) {
+      final method = tx['payment_method'].toString().toLowerCase();
+      final total = (tx['total'] as num).toDouble();
+      if (method == 'hutang') {
+        final txId = tx['id'];
+        if (txId != null) {
+          totalPendapatan += cashMap[txId] ?? 0;
+        }
+      } else {
+        totalPendapatan += total;
+      }
+    }
+
+    setState(() {
+      _transactions = rows;
+      _itemsByTxId = itemsMap;
+      _cashPaidByTxId = cashMap;
+      _debtAmountByTxId = debtMap;
+      _debtByTxId = debtInfoMap;
+      _totalPendapatan = totalPendapatan;
+      _totalHutangHariIni = totalHutang;
+    });
   }
 
-    // penambahan baru ada di sini 
-    Future<void> _sharePdf() async {
+  Future<void> _sharePdf() async {
     if (_transactions.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum ada transaksi hari ini.')));
       return;
@@ -131,7 +200,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
             ),
             pw.TableHelper.fromTextArray(
-              // TAMBAHAN: kolom 'Penghutang'
               headers: ['Waktu', 'Kode', 'Kasir', 'Metode', 'Barang', 'Penghutang', 'Total'],
               cellStyle: const pw.TextStyle(fontSize: 9),
               headerStyle: const pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
@@ -147,7 +215,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   totalText = '${_fmt.format(paid)}\n(DP ${_fmt.format(paid)}, Hutang ${_fmt.format(debt)})';
                 }
 
-                // Susun daftar barang per transaksi
                 final txItems = itemsByTxId[txId] ?? [];
                 final itemText = txItems.isEmpty
                     ? '-'
@@ -157,7 +224,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         return '$name (${qty}x)';
                       }).join('\n');
 
-                // TAMBAHAN: susun Nama, Alamat, Catatan penghutang
                 String debtorText = '-';
                 if (method == 'hutang' && txId != null) {
                   final dInfo = debtByTxId[txId];
@@ -218,7 +284,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       text: 'Berikut adalah laporan transaksi tanggal ${DateFormat('dd/MM/yyyy').format(now)}.',
     );
   }
-  // samapai di sini 
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -231,28 +297,112 @@ class _ReportsScreenState extends State<ReportsScreen> {
               fit: BoxFit.cover,
             ),
           ),
-          if (_transactions.isEmpty)
-            const Center(child: Text('Belum ada transaksi hari ini.'))
-          else
-            ListView.separated(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
-              itemCount: _transactions.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (_, i) {
-                final tx = _transactions[i];
-                final date = DateTime.parse(tx['created_at'].toString());
-                return Card(
-                  child: ListTile(
-                    title: Text(tx['code'].toString()),
-                    subtitle: Text('${_dateFmt.format(date)} • Kasir: ${tx['cashier']} • ${tx['payment_method']}'),
-                    trailing: Text(
-                      _fmt.format(tx['total']),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    ),
+          ListView(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
+            children: [
+              // Ringkasan atas (sama seperti PDF)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        'Total Pendapatan: ${_fmt.format(_totalPendapatan)}',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Total Hutang Hari Ini: ${_fmt.format(_totalHutangHariIni)}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.red,
+                        ),
+                      ),
+                    ],
                   ),
-                );
-              },
-            ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (_transactions.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: Text('Belum ada transaksi hari ini.')),
+                )
+              else
+                ..._transactions.map((tx) {
+                  final date = DateTime.parse(tx['created_at'].toString());
+                  final method = tx['payment_method'].toString().toLowerCase();
+                  final txId = tx['id'];
+
+                  String totalText = _fmt.format(tx['total']);
+                  if (method == 'hutang' && txId != null) {
+                    final paid = _cashPaidByTxId[txId] ?? 0;
+                    final debt = _debtAmountByTxId[txId] ?? 0;
+                    totalText = '${_fmt.format(paid)}\n(DP ${_fmt.format(paid)}, Hutang ${_fmt.format(debt)})';
+                  }
+
+                  final txItems = _itemsByTxId[txId] ?? [];
+                  final itemText = txItems.isEmpty
+                      ? '-'
+                      : txItems.map((it) {
+                          final name = it['product_name'].toString();
+                          final qty = it['qty'];
+                          return '$name (${qty}x)';
+                        }).join('\n');
+
+                  final dInfo = (method == 'hutang' && txId != null) ? _debtByTxId[txId] : null;
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    tx['code'].toString(),
+                                    style: const TextStyle(fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                                Text(
+                                  totalText,
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${_dateFmt.format(date)} • Kasir: ${tx['cashier']} • ${tx['payment_method'].toString().toUpperCase()}',
+                              style: const TextStyle(fontSize: 12, color: Colors.black87),
+                            ),
+                            const Divider(),
+                            const Text('Barang:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                            Text(itemText, style: const TextStyle(fontSize: 12)),
+                            if (dInfo != null) ...[
+                              const Divider(),
+                              const Text('Penghutang:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                              if ((dInfo['customer_name']?.toString().trim() ?? '').isNotEmpty)
+                                Text('Nama: ${dInfo['customer_name']}', style: const TextStyle(fontSize: 12)),
+                              if ((dInfo['customer_address']?.toString().trim() ?? '').isNotEmpty)
+                                Text('Alamat: ${dInfo['customer_address']}', style: const TextStyle(fontSize: 12)),
+                              if ((dInfo['customer_note']?.toString().trim() ?? '').isNotEmpty)
+                                Text('Catatan: ${dInfo['customer_note']}', style: const TextStyle(fontSize: 12)),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+            ],
+          ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
