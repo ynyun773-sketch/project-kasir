@@ -222,24 +222,39 @@ class _ReportsScreenState extends State<ReportsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: _transactions.isEmpty
-          ? const Center(child: Text('Belum ada transaksi hari ini.'))
-          : ListView.separated(
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: Image.asset(
+              'assets/bg_laporan.png',
+              fit: BoxFit.cover,
+            ),
+          ),
+          if (_transactions.isEmpty)
+            const Center(child: Text('Belum ada transaksi hari ini.'))
+          else
+            ListView.separated(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
               itemCount: _transactions.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (_, i) {
                 final tx = _transactions[i];
                 final date = DateTime.parse(tx['created_at'].toString());
-                return ListTile(
-                  title: Text(tx['code'].toString()),
-                  subtitle: Text('${_dateFmt.format(date)} • Kasir: ${tx['cashier']} • ${tx['payment_method']}'),
-                  trailing: Text(
-                    _fmt.format(tx['total']),
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                return Card(
+                  child: ListTile(
+                    title: Text(tx['code'].toString()),
+                    subtitle: Text('${_dateFmt.format(date)} • Kasir: ${tx['cashier']} • ${tx['payment_method']}'),
+                    trailing: Text(
+                      _fmt.format(tx['total']),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
                   ),
                 );
               },
             ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _sharePdf,
         icon: const Icon(Icons.picture_as_pdf),
