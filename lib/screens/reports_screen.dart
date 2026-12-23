@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:fl_chart/fl_chart.dart';
 import '../db/database_helper.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -18,13 +19,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
   final _fmt = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
   final _dateFmt = DateFormat('dd/MM/yyyy HH:mm');
 
-  // Data tambahan untuk tampilan layar (sama seperti PDF)
   Map<Object?, List<Map<String, dynamic>>> _itemsByTxId = {};
   Map<Object?, double> _cashPaidByTxId = {};
   Map<Object?, double> _debtAmountByTxId = {};
   Map<Object?, Map<String, dynamic>> _debtByTxId = {};
   double _totalPendapatan = 0;
   double _totalHutangHariIni = 0;
+
+  String _chartPeriod = 'harian';
+  List<String> _chartLabels = [];
+  List<double> _chartValues = [];
+  double _chartMaxValue = 0;
 
   @override
   void initState() {
@@ -45,14 +50,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
       orderBy: 'created_at DESC',
     );
 
-    // Ambil data hutang hari ini
     final debtRows = await db.query(
       'debts',
       where: 'created_at >= ? AND created_at <= ?',
       whereArgs: [startOfDay, endOfDay],
     );
 
-    // Ambil item transaksi hari ini
     final Map<Object?, List<Map<String, dynamic>>> itemsMap = {};
     if (rows.isNotEmpty) {
       final txIds = rows.map((t) => t['id']).toList();
@@ -107,11 +110,124 @@ class _ReportsScreenState extends State<ReportsScreen> {
       _totalPendapatan = totalPendapatan;
       _totalHutangHariIni = totalHutang;
     });
+    await _loadChartData();
   }
 
-  Future<void> _sharePdf() async {
+  String _compactRupiah(double v) {
+    if (v >= 1000000000) {
+      return '${(v / 1000000000).toStringAsFixed(1)}M';
+    } else if (v >= 1000000) {
+      final jt = v / 1000000;
+      return '${jt == jt.roundToDouble() ? jt.toStringAsFixed(0) : jt.toStringAsFixed(1)}jt';
+    } else if (v >= 1000) {
+      final rb = v / 1000;
+      return '${rb == rb.roundToDouble() ? rb.toStringAsFixed(0) : rb.toStringAsFixed(1)}rb';
+    }
+    return v.toStringAsFixed(0);
+  }
+
+  Future<void> _loadChartData([String? period]) async {
+    if (period != null) _chartPeriod = period;
+    final db = await DatabaseHelper.instance.database;
+    final now = DateTime.now();
+
+    late DateTime startDt;
+    late DateTime endDt;
+    late List<DateTime> bucketDates;
+    late List<String> labels;
+
+    if (_chartPeriod == 'harian') {
+      final today = DateTime(now.year, now.month, now.day);
+      startDt = today.subtract(const Duration(days: 6));
+      endDt = DateTime(now.year, now.month, now.day, 23, 59, 59);
+      bucketDates = List.generate(7, (i) => startDt.add(Duration(days: i)));
+      labels = bucketDates.map((d) => DateFormat('dd/MM').format(d)).toList();
+    } else if (_chartPeriod == 'bulanan') {
+      final startMonth = DateTime(now.year, now.month - 5, 1);
+      startDt = startMonth;
+      endDt = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
+      bucketDates = List.generate(6, (i) => DateTime(now.year, now.month - 5 + i, 1));
+      labels = bucketDates.map((d) => DateFormat('MM/yy').format(d)).toList();
+    } else {
+      final startYear = now.year - 4;
+      startDt = DateTime(startYear, 1, 1);
+      endDt = DateTime(now.year, 12, 31, 23, 59, 59);
+      bucketDates = List.generate(5, (i) => DateTime(startYear + i, 1, 1));
+      labels = bucketDates.map((d) => d.year.toString()).toList();
+    }
+
+    final rows = await db.query(
+      'transactions',
+      where: 'created_at >= ? AND created_at <= ?',
+      whereArgs: [startDt.toIso8601String(), endDt.toIso8601String()],
+    );
+
+    final Map<Object?, double> cashPaidMap = {};
+    if (rows.isNotEmpty) {
+      final txIds = rows.map((t) => t['id']).toList();
+      final placeholders = List.filled(txIds.length, '?').join(',');
+      final debtRows = await db.query(
+        'debts',
+        where: 'transaction_id IN ($placeholders)',
+        whereArgs: txIds,
+      );
+      for (final d in debtRows) {
+        final tid = d['transaction_id'];
+        if (tid != null) {
+          cashPaidMap[tid] = (d['cash_paid'] as num).toDouble();
+        }
+      }
+    }
+
+    final values = List<double>.filled(bucketDates.length, 0);
+
+    for (final tx in rows) {
+      final method = tx['payment_method'].toString().toLowerCase();
+      final total = (tx['total'] as num).toDouble();
+      double rev;
+      if (method == 'hutang') {
+        rev = cashPaidMap[tx['id']] ?? 0;
+      } else {
+        rev = total;
+      }
+      if (rev <= 0) continue;
+
+      final dt = DateTime.tryParse(tx['created_at'].toString());
+      if (dt == null) continue;
+
+      int idx = -1;
+      if (_chartPeriod == 'harian') {
+        final day = DateTime(dt.year, dt.month, dt.day);
+        idx = day.difference(startDt).inDays;
+      } else if (_chartPeriod == 'bulanan') {
+        idx = (dt.year - bucketDates.first.year) * 12 + (dt.month - bucketDates.first.month);
+      } else {
+        idx = dt.year - bucketDates.first.year;
+      }
+
+      if (idx >= 0 && idx < values.length) {
+        values[idx] += rev;
+      }
+    }
+
+    double maxVal = 0;
+    for (final v in values) {
+      if (v > maxVal) maxVal = v;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _chartLabels = labels;
+      _chartValues = values;
+      _chartMaxValue = maxVal;
+    });
+  }
+
+    Future<void> _sharePdf() async {
     if (_transactions.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum ada transaksi hari ini.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada transaksi hari ini.')),
+      );
       return;
     }
 
@@ -124,14 +240,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final startOfDay = DateTime(now.year, now.month, now.day).toIso8601String();
     final endOfDay = DateTime(now.year, now.month, now.day, 23, 59, 59).toIso8601String();
 
-    // Ambil data hutang yang dibuat hari ini
     final debtRows = await db.query(
       'debts',
       where: 'created_at >= ? AND created_at <= ?',
       whereArgs: [startOfDay, endOfDay],
     );
 
-    // Ambil semua item transaksi hari ini (dikelompokkan per transaction_id)
     final Map<Object?, List<Map<String, dynamic>>> itemsByTxId = {};
     if (_transactions.isNotEmpty) {
       final txIds = _transactions.map((t) => t['id']).toList();
@@ -160,7 +274,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
         debtAmountByTxId[txId] = (d['debt_amount'] as num).toDouble();
         debtByTxId[txId] = d;
       }
-      // Sisa hutang yang belum lunas saja
       totalHutangHariIni += (d['remaining'] as num).toDouble();
     }
 
@@ -180,6 +293,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
       }
     }
 
+    // Data grafik untuk PDF (mengikuti periode yang sedang dipilih di layar)
+    final maxChartVal = _chartValues.fold<double>(0, (a, b) => a > b ? a : b);
+    final totalChartVal = _chartValues.fold<double>(0, (a, b) => a + b);
+    String periodTitle = '7 Hari Terakhir';
+    if (_chartPeriod == 'bulanan') periodTitle = '6 Bulan Terakhir';
+    if (_chartPeriod == 'tahunan') periodTitle = 'Tahunan';
+
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -190,7 +310,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text('Laporan Harian', style: const pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold)),
+                  pw.Text('Laporan Harian',
+                      style: const pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold)),
                   pw.Text(storeName, style: const pw.TextStyle(fontSize: 16)),
                   pw.Text(storeAddress, style: const pw.TextStyle(fontSize: 12)),
                   pw.SizedBox(height: 10),
@@ -199,6 +320,78 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ],
               ),
             ),
+            // TAMBAHAN: Grafik Penjualan di PDF
+            if (_chartValues.isNotEmpty && maxChartVal > 0) ...[
+              pw.Container(
+                padding: const pw.EdgeInsets.all(10),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.grey400),
+                  borderRadius: pw.BorderRadius.circular(6),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                          pw.Text(
+                          'Grafik Penjualan ($periodTitle)',
+                          style: const pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+                        ),
+                          pw.Text(
+                          'Total: ${_fmt.format(totalChartVal)}',
+                          style: const pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                    pw.SizedBox(height: 10),
+                    pw.SizedBox(
+                      height: 110,
+                      child: pw.Row(
+                        crossAxisAlignment: pw.CrossAxisAlignment.end,
+                        children: List.generate(_chartValues.length, (i) {
+                          final val = _chartValues[i];
+                          final barHeight = maxChartVal > 0 ? (val / maxChartVal) * 70.0 : 0.0;
+                          return pw.Expanded(
+                            child: pw.Column(
+                              mainAxisAlignment: pw.MainAxisAlignment.end,
+                              children: [
+                                pw.Text(
+                                  val > 0 ? _compactRupiah(val) : '',
+                                  style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
+                                ),
+                                pw.SizedBox(height: 2),
+                                pw.Container(
+                                  height: barHeight < 2 && val > 0 ? 2 : barHeight,
+                                  margin: const pw.EdgeInsets.symmetric(horizontal: 6),
+                                decoration: pw.BoxDecoration(
+                                  border: pw.Border.all(color: PdfColors.grey400),
+                                    borderRadius: pw.BorderRadius.circular(6),
+                                  color: PdfColors.green600,  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                    pw.Divider(color: PdfColors.grey400, thickness: 0.5),
+                    pw.Row(
+                      children: List.generate(_chartLabels.length, (i) {
+                        return pw.Expanded(
+                          child: pw.Text(
+                            _chartLabels[i],
+                            textAlign: pw.TextAlign.center,
+                            style: const pw.TextStyle(fontSize: 8),
+                          ),
+                        );
+                      }),
+                    ),
+                  ],
+                ),
+              ),
+            pw.SizedBox(height: 16),
+            ],
             pw.TableHelper.fromTextArray(
               headers: ['Waktu', 'Kode', 'Kasir', 'Metode', 'Barang', 'Penghutang', 'Total'],
               cellStyle: const pw.TextStyle(fontSize: 9),
@@ -212,7 +405,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 if (method == 'hutang' && txId != null) {
                   final paid = cashPaidByTxId[txId] ?? 0;
                   final debt = debtAmountByTxId[txId] ?? 0;
-                  totalText = '${_fmt.format(paid)}\n(DP ${_fmt.format(paid)}, Hutang ${_fmt.format(debt)})';
+                  totalText =
+                      '${_fmt.format(paid)}\n(DP ${_fmt.format(paid)}, Hutang ${_fmt.format(debt)})';
                 }
 
                 final txItems = itemsByTxId[txId] ?? [];
@@ -263,7 +457,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   pw.SizedBox(height: 4),
                   pw.Text(
                     'Total Hutang Hari Ini: ${_fmt.format(totalHutangHariIni)}',
-                    style: const pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: PdfColors.red),
+                    style: const pw.TextStyle(
+                        fontSize: 14, fontWeight: pw.FontWeight.bold, color: PdfColors.red),
                   ),
                 ],
               ),
@@ -300,7 +495,127 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ListView(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
             children: [
-              // Ringkasan atas (sama seperti PDF)
+              // Kartu Grafik Penjualan
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Grafik Penjualan',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('7 Hari Terakhir'),
+                            selected: _chartPeriod == 'harian',
+                            onSelected: (_) => _loadChartData('harian'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('6 Bulan Terakhir'),
+                            selected: _chartPeriod == 'bulanan',
+                            onSelected: (_) => _loadChartData('bulanan'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Tahunan'),
+                            selected: _chartPeriod == 'tahunan',
+                            onSelected: (_) => _loadChartData('tahunan'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (_chartValues.isEmpty || _chartMaxValue <= 0)
+                        const SizedBox(
+                          height: 120,
+                          child: Center(child: Text('Belum ada data penjualan pada periode ini.')),
+                        )
+                      else
+                        SizedBox(
+                          height: 200,
+                          child: BarChart(
+                            BarChartData(
+                              maxY: _chartMaxValue * 1.25,
+                              minY: 0,
+                              gridData: const FlGridData(
+                                show: true,
+                                drawVerticalLine: false,
+                              ),
+                              borderData: FlBorderData(show: false),
+                              titlesData: FlTitlesData(
+                                topTitles: const AxisTitles(
+                                  sideTitles: SideTitles(showTitles: false),
+                                ),
+                                rightTitles: const AxisTitles(
+                                  sideTitles: SideTitles(showTitles: false),
+                                ),
+                                leftTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    reservedSize: 44,
+                                    getTitlesWidget: (value, meta) {
+                                      return Text(
+                                        _compactRupiah(value),
+                                        style: const TextStyle(fontSize: 9),
+                                      );
+                                    },
+                                  ),
+                                ),
+                                bottomTitles: AxisTitles(
+                                  sideTitles: SideTitles(
+                                    showTitles: true,
+                                    reservedSize: 24,
+                                    getTitlesWidget: (value, meta) {
+                                      final idx = value.toInt();
+                                      if (idx < 0 || idx >= _chartLabels.length) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          _chartLabels[idx],
+                                          style: const TextStyle(fontSize: 9),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ),
+                              barGroups: List.generate(_chartValues.length, (i) {
+                                return BarChartGroupData(
+                                  x: i,
+                                  barRods: [
+                                    BarChartRodData(
+                                      toY: _chartValues[i],
+                                      color: Colors.green.shade600,
+                                      width: 14,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ],
+                                );
+                              }),
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'Total Periode: ${_fmt.format(_chartValues.fold<double>(0, (a, b) => a + b))}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              // Ringkasan atas (memakai _totalPendapatan & _totalHutangHariIni)
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(12),
@@ -325,6 +640,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ),
               ),
               const SizedBox(height: 8),
+
               if (_transactions.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(32),
@@ -383,17 +699,22 @@ class _ReportsScreenState extends State<ReportsScreen> {
                               style: const TextStyle(fontSize: 12, color: Colors.black87),
                             ),
                             const Divider(),
-                            const Text('Barang:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                            const Text('Barang:',
+                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
                             Text(itemText, style: const TextStyle(fontSize: 12)),
                             if (dInfo != null) ...[
                               const Divider(),
-                              const Text('Penghutang:', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                              const Text('Penghutang:',
+                                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
                               if ((dInfo['customer_name']?.toString().trim() ?? '').isNotEmpty)
-                                Text('Nama: ${dInfo['customer_name']}', style: const TextStyle(fontSize: 12)),
+                                Text('Nama: ${dInfo['customer_name']}',
+                                    style: const TextStyle(fontSize: 12)),
                               if ((dInfo['customer_address']?.toString().trim() ?? '').isNotEmpty)
-                                Text('Alamat: ${dInfo['customer_address']}', style: const TextStyle(fontSize: 12)),
+                                Text('Alamat: ${dInfo['customer_address']}',
+                                    style: const TextStyle(fontSize: 12)),
                               if ((dInfo['customer_note']?.toString().trim() ?? '').isNotEmpty)
-                                Text('Catatan: ${dInfo['customer_note']}', style: const TextStyle(fontSize: 12)),
+                                Text('Catatan: ${dInfo['customer_note']}',
+                                    style: const TextStyle(fontSize: 12)),
                             ],
                           ],
                         ),
