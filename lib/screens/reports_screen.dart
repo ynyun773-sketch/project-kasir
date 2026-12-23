@@ -26,6 +26,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
   double _totalPendapatan = 0;
   double _totalHutangHariIni = 0;
 
+    // ignore: prefer_final_fields
+  DateTime _selectedDate = DateTime.now(); // Digunakan untuk filter laporan berdasarkan tanggal (jika diperlukan)
+
   String _chartPeriod = 'harian';
   List<String> _chartLabels = [];
   List<double> _chartValues = [];
@@ -37,11 +40,43 @@ class _ReportsScreenState extends State<ReportsScreen> {
     _loadTodayTransactions();
   }
 
+    bool get _isToday {
+    final now = DateTime.now();
+    return _selectedDate.year == now.year &&
+        _selectedDate.month == now.month &&
+        _selectedDate.day == now.day;
+  }
+
+  bool get _isYesterday {
+    final y = DateTime.now().subtract(const Duration(days: 1));
+    return _selectedDate.year == y.year &&
+        _selectedDate.month == y.month &&
+        _selectedDate.day == y.day;
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2020),
+      lastDate: now,
+    );
+    if (picked == null) return;
+    setState(() => _selectedDate = picked);
+    await _loadTodayTransactions();
+  }
+
+  Future<void> _setSelectedDate(DateTime dt) async {
+    setState(() => _selectedDate = dt);
+    await _loadTodayTransactions();
+  }
+
   Future<void> _loadTodayTransactions() async {
     final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now();
-    final startOfDay = DateTime(now.year, now.month, now.day).toIso8601String();
-    final endOfDay = DateTime(now.year, now.month, now.day, 23, 59, 59).toIso8601String();
+    final target = _selectedDate;
+    final startOfDay = DateTime(target.year, target.month, target.day).toIso8601String();
+    final endOfDay = DateTime(target.year, target.month, target.day, 23, 59, 59).toIso8601String();
 
     final rows = await db.query(
       'transactions',
@@ -226,7 +261,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     Future<void> _sharePdf() async {
     if (_transactions.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Belum ada transaksi hari ini.')),
+        const SnackBar(content: Text('Belum ada transaksi pada tanggal ini.')),
       );
       return;
     }
@@ -236,7 +271,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final storeName = settings.first['store_name']?.toString() ?? 'Toko';
     final storeAddress = settings.first['store_address']?.toString() ?? '';
 
-    final now = DateTime.now();
+    final now = _selectedDate; // perubahan di sini 
     final startOfDay = DateTime(now.year, now.month, now.day).toIso8601String();
     final endOfDay = DateTime(now.year, now.month, now.day, 23, 59, 59).toIso8601String();
 
@@ -455,8 +490,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     style: const pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
                   ),
                   pw.SizedBox(height: 4),
-                  pw.Text(
-                    'Total Hutang Hari Ini: ${_fmt.format(totalHutangHariIni)}',
+                  pw. Text(
+                    'Total Hutang${_isToday ? ' Hari Ini' : ''}: ${_fmt.format(totalHutangHariIni)}', // update perubahan kode di baris ini 
                     style: const pw.TextStyle(
                         fontSize: 14, fontWeight: pw.FontWeight.bold, color: PdfColors.red),
                   ),
@@ -495,6 +530,57 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ListView(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 80),
             children: [
+            // TAMBAHAN: Kartu Filter Tanggal
+            Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.calendar_today, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              DateFormat('dd MMMM yyyy').format(_selectedDate),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _pickDate,
+                            icon: const Icon(Icons.edit_calendar, size: 16),
+                            label: const Text('Pilih Tanggal'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('Hari Ini'),
+                            selected: _isToday,
+                            onSelected: (_) => _setSelectedDate(DateTime.now()),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Kemarin'),
+                            selected: _isYesterday,
+                            onSelected: (_) => _setSelectedDate(
+                              DateTime.now().subtract(const Duration(days: 1)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+
               // Kartu Grafik Penjualan
               Card(
                 child: Padding(
@@ -644,7 +730,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               if (_transactions.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(32),
-                  child: Center(child: Text('Belum ada transaksi hari ini.')),
+                  child: Center(child: Text('Belum ada transaksi pada tanggal ini.')), // kode di perbarui di sini
                 )
               else
                 ..._transactions.map((tx) {
