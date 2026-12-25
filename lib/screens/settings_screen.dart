@@ -110,6 +110,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
               ),
+
+              const SizedBox(height: 8),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.manage_accounts, color: Colors.purple),
+                  title: const Text('Akun Saya (Admin)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('Ganti username & password sendiri'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const _MyAccountPage()),
+                    );
+                  },
+                ),
+              ),
               const SizedBox(height: 8),
               Card(
                 child: ListTile(
@@ -807,6 +823,221 @@ class _BackupRestorePageState extends State<_BackupRestorePage> {
           ],
         ],
       ),
+    );
+  }
+}
+
+// ============================================================
+// HALAMAN AKUN SAYA (ADMIN)
+// ============================================================
+class _MyAccountPage extends StatefulWidget {
+  const _MyAccountPage();
+  @override
+  State<_MyAccountPage> createState() => _MyAccountPageState();
+}
+
+class _MyAccountPageState extends State<_MyAccountPage> {
+  final _userCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  bool _loading = true;
+  bool _saving = false;
+  bool _obscurePass = true;
+  bool _obscureConfirm = true;
+  int? _userId;
+  String _oldUsername = '';
+  String _oldPassword = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentUser();
+  }
+
+  @override
+  void dispose() {
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCurrentUser() async {
+    final prefs = await SharedPreferences.getInstance();
+    final currentUser = prefs.getString('current_user') ?? '';
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.query(
+      'users',
+      where: 'username = ?',
+      whereArgs: [currentUser],
+    );
+    if (!mounted) return;
+    if (rows.isNotEmpty) {
+      final u = rows.first;
+      _userId = u['id'] as int?;
+      _oldUsername = u['username']?.toString() ?? '';
+      _oldPassword = u['password']?.toString() ?? '';
+      _userCtrl.text = _oldUsername;
+    }
+    setState(() => _loading = false);
+  }
+
+  void _showPopup(String title, String message, {bool isError = false}) {
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              isError ? Icons.error_outline : Icons.check_circle_outline,
+              color: isError ? Colors.red : Colors.green,
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(title)),
+          ],
+        ),
+        content: Text(message),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _saveAccount() async {
+    final newUsername = _userCtrl.text.trim();
+    if (newUsername.isEmpty) {
+      _showPopup('Gagal', 'Username tidak boleh kosong.', isError: true);
+      return;
+    }
+    if (_userId == null) {
+      _showPopup('Gagal', 'Data akun tidak ditemukan.', isError: true);
+      return;
+    }
+
+    final newPassInput = _passCtrl.text;
+    final confirmInput = _confirmCtrl.text;
+    String finalPassword = _oldPassword;
+
+    if (newPassInput.isNotEmpty || confirmInput.isNotEmpty) {
+      if (newPassInput.length < 4) {
+        _showPopup('Gagal', 'Password baru minimal 4 karakter.', isError: true);
+        return;
+      }
+      if (newPassInput != confirmInput) {
+        _showPopup('Gagal', 'Konfirmasi password tidak sama.', isError: true);
+        return;
+      }
+      finalPassword = newPassInput;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final db = await DatabaseHelper.instance.database;
+      await db.update(
+        'users',
+        {
+          'username': newUsername,
+          'password': finalPassword,
+        },
+        where: 'id = ?',
+        whereArgs: [_userId],
+      );
+
+      // Perbarui current_user jika username diganti
+      if (newUsername != _oldUsername) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('current_user', newUsername);
+      }
+
+      _oldUsername = newUsername;
+      _oldPassword = finalPassword;
+      _passCtrl.clear();
+      _confirmCtrl.clear();
+      if (!mounted) return;
+      setState(() => _saving = false);
+
+      _showPopup(
+        'Berhasil',
+        'Username/password berhasil diperbarui.'
+        '${newUsername != _oldUsername ? '' : ''}',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _showPopup(
+        'Gagal',
+        'Username mungkin sudah dipakai, atau terjadi kesalahan: $e',
+        isError: true,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Akun Saya (Admin)')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text(
+                  'Ganti username dan/atau password akun Admin yang sedang login.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _userCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _passCtrl,
+                  obscureText: _obscurePass,
+                  decoration: InputDecoration(
+                    labelText: 'Password Baru (kosongkan jika tidak ganti)',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      icon: Icon(_obscurePass ? Icons.visibility_off : Icons.visibility),
+                      onPressed: () => setState(() => _obscurePass = !_obscurePass),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _confirmCtrl,
+                  obscureText: _obscureConfirm,
+                  decoration: InputDecoration(
+                    labelText: 'Konfirmasi Password Baru',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      icon: Icon(_obscureConfirm ? Icons.visibility_off : Icons.visibility),
+                      onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _saveAccount,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.save),
+                  label: Text(_saving ? 'Menyimpan...' : 'Simpan Perubahan'),
+                ),
+              ],
+            ),
     );
   }
 }
