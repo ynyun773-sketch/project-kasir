@@ -11,6 +11,18 @@ class DatabaseHelper {
     _db = await _initDb();
     return _db!;
   }
+  
+  // penambahan 2 medhod baru untuk mendapatkan path database dan menutup database
+  Future<String> getDatabasePath() async {
+    return join(await getDatabasesPath(), 'kasir.db');
+  }
+
+  Future<void> closeDatabase() async {
+    if (_db != null) {
+      await _db!.close();
+      _db = null;
+    }
+  }
 
   Future<Database> _initDb() async {
     final path = join(await getDatabasesPath(), 'kasir.db');
