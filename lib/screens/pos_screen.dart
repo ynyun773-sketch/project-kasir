@@ -731,6 +731,8 @@ class _PosScreenState extends State<PosScreen> {
                 deviceAddress: printerAddress,
                 cashPaid: cashPaid,
                 change: changeAmount,
+                receiptFooter: settings.first['receipt_footer']?.toString(), // penambahan di sini
+                showAddress: ((settings.first['print_address'] ?? 1) == 1), // penambahan di sini
               );
             },
             child: const Text('Cetak Struk'),
