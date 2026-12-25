@@ -553,7 +553,7 @@ class _BackupRestorePageState extends State<_BackupRestorePage> {
     if (!mounted) return;
 
     try {
-      final result = await FilePicker.platform.pickFiles(type: FileType.any);
+        final result = await FilePicker.platform.pickFiles(type: FileType.any);
       if (result == null || result.files.single.path == null) return;
 
       setState(() => _processing = true);
