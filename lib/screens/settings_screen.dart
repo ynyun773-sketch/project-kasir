@@ -55,7 +55,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: ListTile(
                   leading: const Icon(Icons.storefront, color: Colors.green),
                   title: const Text('Kop Struk', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Nama toko, alamat, nama kasir'),
+                  subtitle: const Text('Nama toko, alamat, nama kasir, footer, preview'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     Navigator.push(
@@ -142,7 +142,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 }
 
 // ============================================================
-// HALAMAN KOP STRUK
+// HALAMAN KOP STRUK (DENGAN FOOTER, ON/OFF ALAMAT, PREVIEW)
 // ============================================================
 class _StoreInfoPage extends StatefulWidget {
   const _StoreInfoPage();
@@ -154,6 +154,8 @@ class _StoreInfoPageState extends State<_StoreInfoPage> {
   final _nameCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   final _cashierCtrl = TextEditingController();
+  final _footerCtrl = TextEditingController();
+  bool _printAddress = true;
   bool _loading = true;
 
   @override
@@ -167,6 +169,7 @@ class _StoreInfoPageState extends State<_StoreInfoPage> {
     _nameCtrl.dispose();
     _addressCtrl.dispose();
     _cashierCtrl.dispose();
+    _footerCtrl.dispose();
     super.dispose();
   }
 
@@ -175,9 +178,14 @@ class _StoreInfoPageState extends State<_StoreInfoPage> {
     final rows = await db.query('settings', where: 'id = 1');
     if (!mounted) return;
     if (rows.isNotEmpty) {
-      _nameCtrl.text = rows.first['store_name']?.toString() ?? '';
-      _addressCtrl.text = rows.first['store_address']?.toString() ?? '';
-      _cashierCtrl.text = rows.first['cashier_name']?.toString() ?? '';
+      final r = rows.first;
+      _nameCtrl.text = r['store_name']?.toString() ?? '';
+      _addressCtrl.text = r['store_address']?.toString() ?? '';
+      _cashierCtrl.text = r['cashier_name']?.toString() ?? '';
+      _footerCtrl.text = (r['receipt_footer']?.toString() ?? '').isEmpty
+          ? 'Terima Kasih Atas Kunjungan Anda'
+          : r['receipt_footer'].toString();
+      _printAddress = (r['print_address'] ?? 1) == 1;
     }
     setState(() => _loading = false);
   }
@@ -190,12 +198,27 @@ class _StoreInfoPageState extends State<_StoreInfoPage> {
         'store_name': _nameCtrl.text.trim(),
         'store_address': _addressCtrl.text.trim(),
         'cashier_name': _cashierCtrl.text.trim(),
+        'receipt_footer': _footerCtrl.text.trim(),
+        'print_address': _printAddress ? 1 : 0,
       },
       where: 'id = 1',
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Kop struk disimpan!')),
+      const SnackBar(content: Text('Pengaturan Kop Struk disimpan!')),
+    );
+  }
+
+  void _showPreview() {
+    showDialog(
+      context: context,
+      builder: (_) => _ReceiptPreviewDialog(
+        storeName: _nameCtrl.text.trim().isEmpty ? 'Nama Toko' : _nameCtrl.text.trim(),
+        storeAddress: _addressCtrl.text.trim(),
+        cashierName: _cashierCtrl.text.trim().isEmpty ? 'Kasir' : _cashierCtrl.text.trim(),
+        footer: _footerCtrl.text.trim(),
+        showAddress: _printAddress,
+      ),
     );
   }
 
@@ -227,7 +250,30 @@ class _StoreInfoPageState extends State<_StoreInfoPage> {
                   controller: _cashierCtrl,
                   decoration: const InputDecoration(labelText: 'Nama Kasir', border: OutlineInputBorder()),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _footerCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Teks Footer Struk (bisa multi-baris)',
+                    border: OutlineInputBorder(),
+                    hintText: 'Terima Kasih Atas Kunjungan Anda',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Tampilkan Alamat Toko di Struk'),
+                  value: _printAddress,
+                  onChanged: (v) => setState(() => _printAddress = v),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _showPreview,
+                  icon: const Icon(Icons.receipt_long),
+                  label: const Text('Preview Struk'),
+                ),
+                const SizedBox(height: 12),
                 FilledButton.icon(
                   onPressed: _saveStoreInfo,
                   icon: const Icon(Icons.save),
@@ -235,6 +281,133 @@ class _StoreInfoPageState extends State<_StoreInfoPage> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+// ============================================================
+// DIALOG PREVIEW STRUK
+// ============================================================
+class _ReceiptPreviewDialog extends StatelessWidget {
+  final String storeName;
+  final String storeAddress;
+  final String cashierName;
+  final String footer;
+  final bool showAddress;
+
+  const _ReceiptPreviewDialog({
+    required this.storeName,
+    required this.storeAddress,
+    required this.cashierName,
+    required this.footer,
+    required this.showAddress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Preview Struk'),
+      content: SingleChildScrollView(
+        child: Container(
+          width: 280,
+          color: Colors.white,
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                storeName,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black),
+              ),
+              if (showAddress && storeAddress.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  storeAddress,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, color: Colors.black87),
+                ),
+              ],
+              const SizedBox(height: 8),
+              const Divider(color: Colors.black54, height: 1),
+              const SizedBox(height: 8),
+              Text('Kasir: $cashierName',
+                  style: const TextStyle(fontSize: 12, color: Colors.black87)),
+              const Text('Waktu: 01/01/2025 10:00',
+                  style: TextStyle(fontSize: 12, color: Colors.black87)),
+              const SizedBox(height: 8),
+              const Divider(color: Colors.black54, height: 1),
+              const SizedBox(height: 8),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children:[
+                  Expanded(
+                    child: Text('Contoh Barang 1', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                  ),
+                  Text('Rp 10.000', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children:[
+                  Expanded(
+                    child: Text('Contoh Barang 2', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                  ),
+                  Text('Rp 5.000', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Divider(color: Colors.black54, height: 1),
+              const SizedBox(height: 8),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('TOTAL', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+                  Text('Rp 15.000', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('BAYAR', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                  Text('TUNAI', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('TUNAI', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                  Text('Rp 20.000', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('KEMBALI', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                  Text('Rp 5.000', style: TextStyle(fontSize: 12, color: Colors.black87)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (footer.trim().isNotEmpty)
+                Text(
+                  footer.trim(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, color: Colors.black87),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Tutup'),
+        ),
+      ],
     );
   }
 }
@@ -495,7 +668,6 @@ class _BackupRestorePageState extends State<_BackupRestorePage> {
 
       await File(dbPath).copy(backupPath);
 
-      // Buka kembali database setelah backup
       await DatabaseHelper.instance.database;
 
       if (!mounted) return;
@@ -553,7 +725,7 @@ class _BackupRestorePageState extends State<_BackupRestorePage> {
     if (!mounted) return;
 
     try {
-        final result = await FilePicker.platform.pickFiles(type: FileType.any);
+      final result = await FilePicker.platform.pickFiles(type: FileType.any);
       if (result == null || result.files.single.path == null) return;
 
       setState(() => _processing = true);
@@ -581,7 +753,6 @@ class _BackupRestorePageState extends State<_BackupRestorePage> {
 
       await pickedFile.copy(dbPath);
 
-      // Buka ulang database
       await DatabaseHelper.instance.database;
 
       _showPopup(
