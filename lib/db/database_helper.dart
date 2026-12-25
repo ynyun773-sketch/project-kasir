@@ -11,8 +11,7 @@ class DatabaseHelper {
     _db = await _initDb();
     return _db!;
   }
-  
-  // penambahan 2 medhod baru untuk mendapatkan path database dan menutup database
+
   Future<String> getDatabasePath() async {
     return join(await getDatabasesPath(), 'kasir.db');
   }
@@ -28,7 +27,7 @@ class DatabaseHelper {
     final path = join(await getDatabasesPath(), 'kasir.db');
     return openDatabase(
       path,
-      version: 5, // Naikkan versi untuk kolom barcode produk
+      version: 6, // Naikkan versi untuk pengaturan struk
       onCreate: _onCreate,
       onUpgrade: (db, oldV, newV) async {
         if (oldV < 2) {
@@ -49,7 +48,6 @@ class DatabaseHelper {
             'qris_path': '',
           });
         }
-        // Tabel debts untuk fitur hutang
         if (oldV < 3) {
           await db.execute('''
             CREATE TABLE debts(
@@ -67,13 +65,16 @@ class DatabaseHelper {
             )
           ''');
         }
-        // Kolom catatan penghutang
         if (oldV < 4) {
           await db.execute('ALTER TABLE debts ADD COLUMN customer_note TEXT');
         }
-        // TAMBAHAN: kolom barcode untuk produk
         if (oldV < 5) {
           await db.execute('ALTER TABLE products ADD COLUMN barcode TEXT');
+        }
+        // TAMBAHAN: kolom pengaturan struk
+        if (oldV < 6) {
+          await db.execute("ALTER TABLE settings ADD COLUMN receipt_footer TEXT DEFAULT ''");
+          await db.execute('ALTER TABLE settings ADD COLUMN print_address INTEGER NOT NULL DEFAULT 1');
         }
       },
     );
@@ -125,7 +126,9 @@ class DatabaseHelper {
         store_name TEXT,
         store_address TEXT,
         cashier_name TEXT,
-        qris_path TEXT
+        qris_path TEXT,
+        receipt_footer TEXT DEFAULT '',
+        print_address INTEGER NOT NULL DEFAULT 1
       )
     ''');
     await db.execute('''
@@ -151,6 +154,8 @@ class DatabaseHelper {
       'store_address': 'Alamat Toko',
       'cashier_name': 'Admin',
       'qris_path': '',
+      'receipt_footer': 'Terima Kasih Atas Kunjungan Anda',
+      'print_address': 1,
     });
   }
 }
