@@ -346,6 +346,8 @@ class _DebtsScreenState extends State<DebtsScreen> {
                 deviceAddress: printerAddress,
                 cashPaid: cashPaid,
                 change: changeAmount,
+                receiptFooter: settings.first['receipt_footer']?.toString(), // penambahan baru 
+                showAddress: ((settings.first['print_address'] ?? 1) == 1), // penambahan baru
               );
             },
             child: const Text('Cetak Struk'),
