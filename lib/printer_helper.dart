@@ -21,6 +21,10 @@ class PrinterHelper {
     double? change, // Tambahan: kembalian (khusus tunai)
     String? receiptFooter, // Tambahan: teks footer struk
     bool showAddress = true, // Tambahan: tampilkan alamat toko?
+    double? subtotal, // Tambahan: subtotal sebelum diskon & pajak
+    double? discountAmount, // Tambahan: nominal diskon
+    bool taxEnabled = false, // Tambahan: apakah pajak aktif?
+    double? taxAmount, // Tambahan: nominal pajak
   }) async {
     try {
       bool? isConnected = await bluetooth.isConnected;
@@ -48,6 +52,16 @@ class PrinterHelper {
       }
 
       bluetooth.printCustom('--------------------------------', 1, 1);
+
+      // Cetak rincian Subtotal, Diskon, Pajak (jika subtotal dikirim)
+      if (subtotal != null) {
+        bluetooth.printLeftRight('SUBTOTAL', _fmt.format(subtotal), 1);
+        bluetooth.printLeftRight('DISKON', '-${_fmt.format(discountAmount ?? 0)}', 1);
+        if (taxEnabled) {
+          bluetooth.printLeftRight('PAJAK', _fmt.format(taxAmount ?? 0), 1);
+        }
+      }
+
       bluetooth.printLeftRight('TOTAL', _fmt.format(total), 1);
       bluetooth.printLeftRight('BAYAR', paymentMethod.toUpperCase(), 1);
 
