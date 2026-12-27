@@ -580,6 +580,10 @@ class _PosScreenState extends State<PosScreen> {
     final Map<int, int> currentCart = Map.from(_cart);
     final List<Map<String, dynamic>> currentManual = List<Map<String, dynamic>>.from(_manualItems);
     final double currentTotal = _total;
+    final double currentSubtotal = _subtotal;
+    final double currentDiscount = _discountAmount;
+    final bool currentTaxEnabled = _taxEnabled;
+    final double currentTax = _taxAmount;
 
     // Jika hutang, metode transaksi dicatat sebagai 'hutang'
     final String finalMethod = isDebt ? 'hutang' : method;
@@ -762,8 +766,12 @@ class _PosScreenState extends State<PosScreen> {
                 deviceAddress: printerAddress,
                 cashPaid: cashPaid,
                 change: changeAmount,
-                receiptFooter: settings.first['receipt_footer']?.toString(), // penambahan di sini
-                showAddress: ((settings.first['print_address'] ?? 1) == 1), // penambahan di sini
+                receiptFooter: settings.first['receipt_footer']?.toString(), 
+                showAddress: ((settings.first['print_address'] ?? 1) == 1),
+                subtotal: currentSubtotal, // penambahan subtotal
+                discountAmount: currentDiscount, // penambahan discountAmount
+                taxEnabled: currentTaxEnabled, // penambahan taxEnabled
+                taxAmount: currentTax,  // penambahan taxAmount
               );
             },
             child: const Text('Cetak Struk'),
