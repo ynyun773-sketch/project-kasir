@@ -27,7 +27,7 @@ class DatabaseHelper {
     final path = join(await getDatabasesPath(), 'kasir.db');
     return openDatabase(
       path,
-      version: 6, // Naikkan versi untuk pengaturan struk
+      version: 7, // Naikkan versi untuk pengaturan pajak & diskon
       onCreate: _onCreate,
       onUpgrade: (db, oldV, newV) async {
         if (oldV < 2) {
@@ -71,10 +71,17 @@ class DatabaseHelper {
         if (oldV < 5) {
           await db.execute('ALTER TABLE products ADD COLUMN barcode TEXT');
         }
-        // TAMBAHAN: kolom pengaturan struk
         if (oldV < 6) {
           await db.execute("ALTER TABLE settings ADD COLUMN receipt_footer TEXT DEFAULT ''");
           await db.execute('ALTER TABLE settings ADD COLUMN print_address INTEGER NOT NULL DEFAULT 1');
+        }
+        // TAMBAHAN: kolom pajak & diskon di tabel settings
+        if (oldV < 7) {
+          await db.execute('ALTER TABLE settings ADD COLUMN tax_enabled INTEGER NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE settings ADD COLUMN tax_percent REAL NOT NULL DEFAULT 0');
+          await db.execute('ALTER TABLE settings ADD COLUMN discount_enabled INTEGER NOT NULL DEFAULT 0');
+          await db.execute("ALTER TABLE settings ADD COLUMN discount_type TEXT NOT NULL DEFAULT 'percent'");
+          await db.execute('ALTER TABLE settings ADD COLUMN discount_value REAL NOT NULL DEFAULT 0');
         }
       },
     );
@@ -128,7 +135,12 @@ class DatabaseHelper {
         cashier_name TEXT,
         qris_path TEXT,
         receipt_footer TEXT DEFAULT '',
-        print_address INTEGER NOT NULL DEFAULT 1
+        print_address INTEGER NOT NULL DEFAULT 1,
+        tax_enabled INTEGER NOT NULL DEFAULT 0,
+        tax_percent REAL NOT NULL DEFAULT 0,
+        discount_enabled INTEGER NOT NULL DEFAULT 0,
+        discount_type TEXT NOT NULL DEFAULT 'percent',
+        discount_value REAL NOT NULL DEFAULT 0
       )
     ''');
     await db.execute('''
@@ -156,6 +168,11 @@ class DatabaseHelper {
       'qris_path': '',
       'receipt_footer': 'Terima Kasih Atas Kunjungan Anda',
       'print_address': 1,
+      'tax_enabled': 0,
+      'tax_percent': 0,
+      'discount_enabled': 0,
+      'discount_type': 'percent',
+      'discount_value': 0,
     });
   }
 }
