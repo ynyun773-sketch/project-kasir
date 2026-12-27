@@ -126,6 +126,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
               ),
+              const SizedBox(height: 8), //menambahkan menu dan halaman Pengaturan Pajak & Diskon
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.percent, color: Colors.redAccent),
+                  title: const Text('Pengaturan Pajak & Diskon', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('Atur persentase pajak dan diskon transaksi'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const _TaxDiscountPage()),
+                    );
+                  },
+                ),
+              ),
+
               const SizedBox(height: 8),
               Card(
                 child: ListTile(
@@ -1035,6 +1051,174 @@ class _MyAccountPageState extends State<_MyAccountPage> {
                         )
                       : const Icon(Icons.save),
                   label: Text(_saving ? 'Menyimpan...' : 'Simpan Perubahan'),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+// ============================================================
+// HALAMAN PENGATURAN PAJAK & DISKON
+// ============================================================
+class _TaxDiscountPage extends StatefulWidget {
+  const _TaxDiscountPage();
+  @override
+  State<_TaxDiscountPage> createState() => _TaxDiscountPageState();
+}
+
+class _TaxDiscountPageState extends State<_TaxDiscountPage> {
+  final _taxCtrl = TextEditingController();
+  final _discountCtrl = TextEditingController();
+
+  bool _taxEnabled = false;
+  bool _discountEnabled = false;
+  String _discountType = 'percent'; // 'percent' atau 'nominal'
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  @override
+  void dispose() {
+    _taxCtrl.dispose();
+    _discountCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSettings() async {
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.query('settings', where: 'id = 1');
+    if (!mounted) return;
+    if (rows.isNotEmpty) {
+      final s = rows.first;
+      _taxEnabled = (s['tax_enabled'] ?? 0) == 1;
+      _taxCtrl.text = ((s['tax_percent'] ?? 0) as num).toString();
+      _discountEnabled = (s['discount_enabled'] ?? 0) == 1;
+      _discountType = s['discount_type']?.toString() ?? 'percent';
+      _discountCtrl.text = ((s['discount_value'] ?? 0) as num).toString();
+    }
+    setState(() => _loading = false);
+  }
+
+  Future<void> _saveSettings() async {
+    final taxPercent = double.tryParse(_taxCtrl.text.trim()) ?? 0;
+    final discountValue = double.tryParse(_discountCtrl.text.trim()) ?? 0;
+
+    if (_taxEnabled && (taxPercent < 0 || taxPercent > 100)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Persentase pajak harus antara 0 - 100')),
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+    final db = await DatabaseHelper.instance.database;
+    await db.update(
+      'settings',
+      {
+        'tax_enabled': _taxEnabled ? 1 : 0,
+        'tax_percent': taxPercent,
+        'discount_enabled': _discountEnabled ? 1 : 0,
+        'discount_type': _discountType,
+        'discount_value': discountValue,
+      },
+      where: 'id = 1',
+    );
+
+    if (!mounted) return;
+    setState(() => _saving = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Pengaturan Pajak & Diskon disimpan!')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Pajak & Diskon'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.save),
+            onPressed: _saving ? null : _saveSettings,
+            tooltip: 'Simpan',
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text('Pajak', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Aktifkan Pajak'),
+                  value: _taxEnabled,
+                  onChanged: (v) => setState(() => _taxEnabled = v),
+                ),
+                TextField(
+                  controller: _taxCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Persentase Pajak (%)',
+                    border: OutlineInputBorder(),
+                    hintText: 'Contoh: 11',
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const Text('Diskon', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Aktifkan Diskon'),
+                  value: _discountEnabled,
+                  onChanged: (v) => setState(() => _discountEnabled = v),
+                ),
+                const SizedBox(height: 8),
+                const Text('Jenis Diskon', style: TextStyle(fontSize: 13, color: Colors.grey)),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Persen (%)'),
+                      selected: _discountType == 'percent',
+                      onSelected: (_) => setState(() => _discountType = 'percent'),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Nominal (Rp)'),
+                      selected: _discountType == 'nominal',
+                      onSelected: (_) => setState(() => _discountType = 'nominal'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _discountCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: _discountType == 'percent'
+                        ? 'Nilai Diskon (%)'
+                        : 'Nilai Diskon (Rp)',
+                    border: const OutlineInputBorder(),
+                    hintText: _discountType == 'percent' ? 'Contoh: 10' : 'Contoh: 5000',
+                  ),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _saveSettings,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.save),
+                  label: Text(_saving ? 'Menyimpan...' : 'Simpan Pengaturan'),
                 ),
               ],
             ),
