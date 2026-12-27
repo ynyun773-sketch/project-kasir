@@ -19,7 +19,12 @@ class _PosScreenState extends State<PosScreen> {
   final _fmt = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
-  // akhir penambahan kode
+  // akhir penambahan kode 
+  bool _taxEnabled = false;
+  double _taxPercent = 0;
+  bool _discountEnabled = false;
+  String _discountType = 'percent';
+  double _discountValue = 0 ;
 
   @override
   void initState() {
@@ -30,13 +35,22 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _load() async {
     final db = await DatabaseHelper.instance.database;
     final rows = await db.query('products', orderBy: 'name');
+    final settings = await db.query('settings', where: 'id = 1');
     setState(() {
       _products = rows;
       _cart.removeWhere((id, _) => !rows.any((p) => p['id'] == id));
+      if (settings.isNotEmpty) {
+        final s = settings.first;
+        _taxEnabled = (s['tax_enabled'] ?? 0) == 1;
+        _taxPercent = ((s['tax_percent'] ?? 0) as num).toDouble();
+        _discountEnabled = (s['discount_enabled'] ?? 0) == 1;
+        _discountType = s['discount_type']?.toString() ?? 'percent';
+        _discountValue = ((s['discount_value'] ?? 0) as num).toDouble();
+      }
     });
   }
 
-  double get _total {
+    double get _subtotal {
     double t = 0;
     _cart.forEach((id, qty) {
       final p = _products.firstWhere((e) => e['id'] == id);
@@ -47,6 +61,23 @@ class _PosScreenState extends State<PosScreen> {
     }
     return t;
   }
+
+  double get _discountAmount {
+    if (!_discountEnabled || _discountValue <= 0) return 0;
+    if (_discountType == 'nominal') {
+      return _discountValue > _subtotal ? _subtotal : _discountValue;
+    }
+    return _subtotal * _discountValue / 100;
+  }
+
+  double get _taxAmount {
+    if (!_taxEnabled || _taxPercent <= 0) return 0;
+    final afterDiscount = _subtotal - _discountAmount;
+    if (afterDiscount <= 0) return 0;
+    return afterDiscount * _taxPercent / 100;
+  }
+
+  double get _total => _subtotal - _discountAmount + _taxAmount;
 
   int get _itemCount {
     int count = _cart.values.fold(0, (a, b) => a + b);
@@ -937,9 +968,26 @@ class _PosScreenState extends State<PosScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            Text(
+                              'Subtotal: ${_fmt.format(_subtotal)}',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            if (_discountEnabled)
+                              Text(
+                                'Diskon: -${_fmt.format(_discountAmount)}',
+                                style: const TextStyle(fontSize: 11, color: Colors.red),
+                              ),
+                            if (_taxEnabled)
+                              Text(
+                                'Pajak (${_taxPercent.toStringAsFixed(0)}%): ${_fmt.format(_taxAmount)}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            const SizedBox(height: 2),
                             const Text('Total', style: TextStyle(fontSize: 12)),
-                            Text(_fmt.format(_total),
-                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                            Text(
+                              _fmt.format(_total),
+                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                            ),
                           ],
                         ),
                       ),
